@@ -1,0 +1,77 @@
+"""Pydantic schemas for auth requests and responses."""
+
+from datetime import datetime
+from typing import Optional
+import uuid
+
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+
+class UserResponse(BaseModel):
+    """Safe user representation — never includes the password hash."""
+
+    id: uuid.UUID
+    email: str
+    is_active: bool
+
+    model_config = {"from_attributes": True}
+
+
+class UserCreate(BaseModel):
+    """Registration request body."""
+
+    email: EmailStr
+    password: str = Field(min_length=8)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        """Lowercase and strip whitespace from the email."""
+        return value.strip().lower()
+
+
+class UserLogin(BaseModel):
+    """Login request body."""
+
+    email: EmailStr
+    password: str
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        return value.strip().lower()
+
+
+class TokenResponse(BaseModel):
+    """Login response."""
+
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+
+
+class WorkspaceCreate(BaseModel):
+    """Create-workspace request body."""
+
+    name: str = Field(min_length=1, max_length=255)
+    description: Optional[str] = None
+
+
+class WorkspaceUpdate(BaseModel):
+    """Update-workspace request body. All fields optional — only provided fields change."""
+
+    name: Optional[str] = Field(default=None, min_length=1, max_length=255)
+    description: Optional[str] = None
+
+
+class WorkspaceResponse(BaseModel):
+    """Workspace response. Owner is always the authenticated user."""
+
+    id: uuid.UUID
+    name: str
+    description: Optional[str]
+    owner_id: uuid.UUID
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}

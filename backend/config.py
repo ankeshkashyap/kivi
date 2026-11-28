@@ -1,0 +1,49 @@
+"""Application configuration read from environment variables."""
+
+from __future__ import annotations
+
+import os
+
+from dotenv import load_dotenv
+
+# Load .env from the backend directory (same as alembic/env.py).
+load_dotenv()
+
+
+class Settings:
+    """Container for environment-driven configuration.
+
+    Secrets are read from the environment and never hardcoded.
+    """
+
+    def __init__(self) -> None:
+        self.database_url: str = os.getenv("DATABASE_URL", "")
+        self.jwt_secret_key: str = os.getenv("JWT_SECRET_KEY", "")
+        self.jwt_algorithm: str = os.getenv("JWT_ALGORITHM", "HS256")
+        self.access_token_expires_minutes: int = int(
+            os.getenv("ACCESS_TOKEN_EXPIRES_MINUTES", "30")
+        )
+        self.google_client_id: str = os.getenv("GOOGLE_CLIENT_ID", "")
+        self.google_client_secret: str = os.getenv("GOOGLE_CLIENT_SECRET", "")
+        self.google_client_id: str = os.getenv("GOOGLE_CLIENT_ID", "")
+        self.google_client_secret: str = os.getenv("GOOGLE_CLIENT_SECRET", "")
+        self.google_redirect_uri: str = os.getenv(
+            "GOOGLE_REDIRECT_URI", "http://localhost:8000/auth/google/callback"
+        )
+        self.frontend_url: str = os.getenv("FRONTEND_URL", "http://localhost:5173")
+
+
+    def validate(self) -> None:
+        """Fail fast if required configuration is missing."""
+        missing = []
+        if not self.database_url:
+            missing.append("DATABASE_URL")
+        if not self.jwt_secret_key:
+            missing.append("JWT_SECRET_KEY")
+        if missing:
+            raise RuntimeError(
+                "Missing required environment variables: " + ", ".join(missing)
+            )
+
+
+settings = Settings()

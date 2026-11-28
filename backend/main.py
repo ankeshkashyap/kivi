@@ -1,6 +1,9 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from auth import router as auth_router
+from workspaces import router as workspaces_router
+
 app = FastAPI(title="Kivi API")
 app.add_middleware(
     CORSMiddleware,
@@ -9,6 +12,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(auth_router)
+app.include_router(workspaces_router)
 
 @app.get("/health")
 async def health_check():

@@ -1,0 +1,128 @@
+"""SQLAlchemy models for Kivi authentication and workspaces."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from database import Base
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class User(Base):
+    """A Kivi account.
+
+    Identity is anchored on ``email``. ``password_hash`` is optional so that
+    Google-only accounts can exist without a local credential. ``google_id``
+    is a separate, independently-unique identifier so the two auth providers
+    can coexist on the same row (account linking) without colliding.
+    """
+
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    email: Mapped[str] = mapped_column(
+        String(255),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
+    # Null for Google-only accounts. Stored as bcrypt/argon2 hash, never plaintext.
+    password_hash: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+    )
+    # Google subject identifier. Null for email/password-only accounts.
+    google_id: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+        unique=True,
+        index=True,
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_utcnow,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_utcnow,
+        onupdate=_utcnow,
+    )
+
+    # A user may own multiple personal workspaces.
+    owned_workspaces: Mapped[list["Workspace"]] = relationship(
+        "Workspace",
+        back_populates="owner",
+        cascade="all, delete-orphan",
+    )
+
+    def __repr__(self) -> str:  # pragma: no cover - debugging aid
+        return f"<User id={self.id} email={self.email!r}>"
+
+
+class Workspace(Base):
+    """A workspace owned by a single User.
+
+    Personal workspaces are created automatically at signup. Collaboration,
+    invitations and shared workspaces are out of scope for this milestone.
+    """
+
+    __tablename__ = "workspaces"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    name: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+    )
+    description: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+    # A workspace must have an identifiable owner.
+    owner_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_utcnow,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_utcnow,
+        onupdate=_utcnow,
+    )
+
+    owner: Mapped["User"] = relationship(
+        "User",
+        back_populates="owned_workspaces",
+    )
+
+    def __repr__(self) -> str:  # pragma: no cover - debugging aid
+        return f"<Workspace id={self.id} name={self.name!r} owner_id={self.owner_id}>"
+
+    # Index: look up a user's workspaces efficiently by owner.
+    __table_args__ = (
+        Index("ix_workspaces_owner_id", "owner_id"),
+    )
