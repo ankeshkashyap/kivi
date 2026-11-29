@@ -32,6 +32,11 @@ class Settings:
         )
         self.frontend_url: str = os.getenv("FRONTEND_URL", "http://localhost:5173")
 
+        # Ingestion pipeline
+        self.redis_url: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+        self.upload_dir: str = os.getenv("UPLOAD_DIR", "storage/uploads")
+        self.max_upload_size_mb: int = int(os.getenv("MAX_UPLOAD_SIZE_MB", "25"))
+
 
     def validate(self) -> None:
         """Fail fast if required configuration is missing."""
