@@ -6,3 +6,4 @@ frontend/dist/
 .vscode
 plan.md
 context.md
+backend/storage/

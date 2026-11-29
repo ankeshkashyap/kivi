@@ -75,3 +75,46 @@ class WorkspaceResponse(BaseModel):
     updated_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+# ---------------------------------------------------------------------------
+# Document / IngestionJob schemas (Day 3, Subgoal 3)
+# ---------------------------------------------------------------------------
+
+
+class DocumentResponse(BaseModel):
+    """Public representation of an uploaded document."""
+
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    filename: str
+    file_type: str
+    file_size_bytes: int
+    status: str
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class IngestionJobResponse(BaseModel):
+    """Public representation of an ingestion job."""
+
+    id: uuid.UUID
+    document_id: uuid.UUID
+    workspace_id: uuid.UUID
+    status: str
+    stage: str
+    error_message: Optional[str]
+    retry_count: int
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class DocumentUploadResponse(BaseModel):
+    """Response returned after a successful document upload."""
+
+    document: DocumentResponse
+    job: IngestionJobResponse
