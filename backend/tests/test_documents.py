@@ -1,0 +1,238 @@
+"""Tests for the secure document upload endpoint (Subgoal 3).
+
+Uses:
+- SQLite in-memory via StaticPool (offline, no Postgres needed)
+- tmp_path for UPLOAD_DIR so disk I/O is isolated per test
+- unittest.mock to prevent real Celery .delay() calls
+"""
+
+from __future__ import annotations
+
+import io
+import uuid
+from pathlib import Path
+from unittest.mock import patch, MagicMock
+
+import pytest
+from fastapi import status
+from fastapi.testclient import TestClient
+
+from config import settings
+from main import app
+from models import Document, IngestionJob, User, Workspace
+from auth import create_access_token, get_current_user
+
+client = TestClient(app)
+
+
+# ---------------------------------------------------------------------------
+# Fixtures
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture()
+def upload_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point settings.upload_dir at a fresh tmp_path for each test."""
+    monkeypatch.setattr(settings, "upload_dir", str(tmp_path / "uploads"))
+    return tmp_path / "uploads"
+
+
+def _make_user(email: str) -> dict:
+    """Register + login a user, return {'token': ..., 'user_id': ...}."""
+    reg = client.post("/auth/register", json={"email": email, "password": "Pass123!"})
+    assert reg.status_code == status.HTTP_201_CREATED, reg.text
+    user_id = reg.json()["id"]
+    login = client.post("/auth/login", json={"email": email, "password": "Pass123!"})
+    return {"token": login.json()["access_token"], "user_id": user_id}
+
+
+def _make_workspace(token: str, name: str = "My WS") -> str:
+    """Create a workspace and return its id."""
+    resp = client.post(
+        "/workspaces",
+        json={"name": name},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == status.HTTP_201_CREATED, resp.text
+    return resp.json()["id"]
+
+
+def _upload(token: str, ws_id: str, filename: str, content: bytes) -> dict:
+    return client.post(
+        f"/workspaces/{ws_id}/documents",
+        files={"file": (filename, io.BytesIO(content), "application/octet-stream")},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Happy-path: .txt upload
+# ---------------------------------------------------------------------------
+
+
+def test_upload_txt_happy_path(upload_dir: Path):
+    """Valid .txt upload returns 202, creates DB records, fires delay()."""
+    alice = _make_user("alice@example.com")
+    ws_id = _make_workspace(alice["token"])
+
+    with patch("documents.process_document_task") as mock_task:
+        mock_delay = MagicMock()
+        mock_task.delay = mock_delay
+
+        resp = _upload(alice["token"], ws_id, "notes.txt", b"Hello Kivi")
+
+    assert resp.status_code == status.HTTP_202_ACCEPTED, resp.text
+    data = resp.json()
+
+    # Response shape
+    doc = data["document"]
+    job = data["job"]
+    assert doc["filename"] == "notes.txt"
+    assert doc["file_type"] == "txt"
+    assert doc["file_size_bytes"] == len(b"Hello Kivi")
+    assert doc["status"] == "queued"
+    assert job["status"] == "queued"
+    assert job["stage"] == "queued"
+    assert uuid.UUID(doc["workspace_id"]) == uuid.UUID(ws_id)
+
+    # File saved to disk
+    ws_upload = upload_dir / ws_id
+    saved_files = list(ws_upload.iterdir()) if ws_upload.exists() else []
+    assert any("notes.txt" in p.name for p in saved_files), f"File not found in {saved_files}"
+
+    # Celery .delay called with job id
+    mock_delay.assert_called_once_with(job["id"])
+
+
+# ---------------------------------------------------------------------------
+# Happy-path: .pdf upload (valid magic bytes)
+# ---------------------------------------------------------------------------
+
+
+def test_upload_pdf_happy_path(upload_dir: Path):
+    alice = _make_user("alice@example.com")
+    ws_id = _make_workspace(alice["token"])
+
+    # Minimal valid PDF magic bytes
+    pdf_content = b"%PDF-1.4 fake pdf content"
+
+    with patch("documents.process_document_task") as mock_task:
+        mock_task.delay = MagicMock()
+        resp = _upload(alice["token"], ws_id, "report.pdf", pdf_content)
+
+    assert resp.status_code == status.HTTP_202_ACCEPTED, resp.text
+    assert resp.json()["document"]["file_type"] == "pdf"
+
+
+# ---------------------------------------------------------------------------
+# Cross-user 404 isolation
+# ---------------------------------------------------------------------------
+
+
+def test_upload_cross_user_404(upload_dir: Path):
+    """User B cannot upload to User A's workspace."""
+    alice = _make_user("alice@example.com")
+    bob = _make_user("bob@example.com")
+
+    ws_id = _make_workspace(alice["token"])
+
+    with patch("documents.process_document_task"):
+        resp = _upload(bob["token"], ws_id, "evil.txt", b"I shouldn't be here")
+
+    assert resp.status_code == status.HTTP_404_NOT_FOUND
+
+
+# ---------------------------------------------------------------------------
+# Unsupported extension → 400
+# ---------------------------------------------------------------------------
+
+
+def test_upload_unsupported_extension(upload_dir: Path):
+    alice = _make_user("alice@example.com")
+    ws_id = _make_workspace(alice["token"])
+
+    with patch("documents.process_document_task"):
+        resp = _upload(alice["token"], ws_id, "malware.exe", b"MZ\x00\x00")
+
+    assert resp.status_code == status.HTTP_400_BAD_REQUEST
+    assert "Unsupported file type" in resp.json()["detail"]
+
+
+# ---------------------------------------------------------------------------
+# Oversized file → 413
+# ---------------------------------------------------------------------------
+
+
+def test_upload_oversized_file(upload_dir: Path, monkeypatch: pytest.MonkeyPatch):
+    """File larger than MAX_UPLOAD_SIZE_MB is rejected with 413."""
+    alice = _make_user("alice@example.com")
+    ws_id = _make_workspace(alice["token"])
+
+    # Drop limit to 1 byte so we don't have to allocate 25 MB in a test
+    monkeypatch.setattr(settings, "max_upload_size_mb", 0)  # 0 MB = 0 bytes allowed
+
+    with patch("documents.process_document_task"):
+        resp = _upload(alice["token"], ws_id, "big.txt", b"X")
+
+    assert resp.status_code == status.HTTP_413_CONTENT_TOO_LARGE
+
+
+# ---------------------------------------------------------------------------
+# Empty file → 400
+# ---------------------------------------------------------------------------
+
+
+def test_upload_empty_file(upload_dir: Path):
+    alice = _make_user("alice@example.com")
+    ws_id = _make_workspace(alice["token"])
+
+    with patch("documents.process_document_task"):
+        resp = _upload(alice["token"], ws_id, "empty.txt", b"")
+
+    assert resp.status_code == status.HTTP_400_BAD_REQUEST
+    assert "empty" in resp.json()["detail"].lower()
+
+
+# ---------------------------------------------------------------------------
+# Path-traversal sanitization
+# ---------------------------------------------------------------------------
+
+
+def test_path_traversal_sanitized(upload_dir: Path):
+    """../../evil.txt filename must be stored as 'evil.txt', never escaping UPLOAD_DIR."""
+    alice = _make_user("alice@example.com")
+    ws_id = _make_workspace(alice["token"])
+
+    with patch("documents.process_document_task"):
+        resp = _upload(alice["token"], ws_id, "../../evil.txt", b"I'm evil")
+
+    # Upload should succeed (txt is allowed)
+    assert resp.status_code == status.HTTP_202_ACCEPTED, resp.text
+
+    # Returned filename must not contain directory components
+    filename = resp.json()["document"]["filename"]
+    assert ".." not in filename
+    assert "/" not in filename
+    assert "\\" not in filename
+
+    # Confirm file landed inside upload_dir (never escaped it)
+    ws_upload = upload_dir / ws_id
+    saved_files = list(ws_upload.iterdir()) if ws_upload.exists() else []
+    assert len(saved_files) == 1
+    assert saved_files[0].is_relative_to(upload_dir)
+
+
+# ---------------------------------------------------------------------------
+# Unauthenticated → 401
+# ---------------------------------------------------------------------------
+
+
+def test_upload_unauthenticated(upload_dir: Path):
+    alice = _make_user("alice@example.com")
+    ws_id = _make_workspace(alice["token"])
+
+    resp = client.post(
+        f"/workspaces/{ws_id}/documents",
+        files={"file": ("notes.txt", io.BytesIO(b"hello"), "text/plain")},
+    )
+    assert resp.status_code == status.HTTP_401_UNAUTHORIZED

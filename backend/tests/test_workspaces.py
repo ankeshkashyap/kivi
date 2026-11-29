@@ -6,12 +6,9 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi import Depends, status
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.pool import StaticPool
-from sqlalchemy.orm import sessionmaker
 
+from conftest import engine
 from config import settings
-from database import Base, get_db
 from main import app
 from models import User, Workspace
 from auth import (
@@ -19,37 +16,7 @@ from auth import (
     get_current_user,
 )
 
-# Use a file-based SQLite database with StaticPool so all connections share the same DB.
-SQLALCHEMY_DATABASE_URL = "sqlite:////tmp/kivi_ws_test.db"
-engine = create_engine(
-    SQLALCHEMY_DATABASE_URL,
-    connect_args={"check_same_thread": False},
-    poolclass=StaticPool,
-)
-TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-Base.metadata.create_all(bind=engine)
-
-
-def override_get_db():
-    try:
-        db = TestingSessionLocal()
-        yield db
-    finally:
-        db.close()
-
-
-app.dependency_overrides[get_db] = override_get_db
-
 client = TestClient(app)
-
-
-@pytest.fixture(autouse=True)
-def clear_db():
-    """Ensure each test starts with empty tables."""
-    Base.metadata.drop_all(bind=engine)
-    Base.metadata.create_all(bind=engine)
-    yield
 
 
 # ---------------------------------------------------------------------------
@@ -283,7 +250,7 @@ def test_create_workspace_invalid_name():
         json={"name": "", "description": "Valid"},
         headers=auth_header(token),
     )
-    assert resp.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+    assert resp.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
 def test_create_workspace_name_too_long():
@@ -293,7 +260,7 @@ def test_create_workspace_name_too_long():
         json={"name": "x" * 256, "description": "Valid"},
         headers=auth_header(token),
     )
-    assert resp.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+    assert resp.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
 def test_update_workspace_invalid_name():
@@ -302,7 +269,7 @@ def test_update_workspace_invalid_name():
     ws_id = create_resp.json()["id"]
 
     resp = client.patch(f"/workspaces/{ws_id}", json={"name": ""}, headers=auth_header(token))
-    assert resp.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+    assert resp.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
 # ---------------------------------------------------------------------------
@@ -349,6 +316,6 @@ def test_create_workspace_ignores_owner_id_in_body():
     )
     # Should succeed (owner_id ignored) or reject extra field.
     # Our schema doesn't define owner_id, so it should be ignored or 422.
-    assert resp.status_code in (status.HTTP_201_CREATED, status.HTTP_422_UNPROCESSABLE_ENTITY)
+    assert resp.status_code in (status.HTTP_201_CREATED, status.HTTP_422_UNPROCESSABLE_CONTENT)
     if resp.status_code == status.HTTP_201_CREATED:
         assert resp.json()["owner_id"] == str(user_a)

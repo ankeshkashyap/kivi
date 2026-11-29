@@ -7,12 +7,8 @@ from typing import Any
 import pytest
 from fastapi import Depends, status
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.pool import StaticPool
-from sqlalchemy.orm import sessionmaker
 
 from config import settings
-from database import Base, get_db
 from main import app
 from models import User
 from auth import (
@@ -23,37 +19,7 @@ from auth import (
     verify_password,
 )
 
-# Use a file-based SQLite database with StaticPool so all connections share the same DB.
-SQLALCHEMY_DATABASE_URL = "sqlite:////tmp/kivi_ws_test.db"
-engine = create_engine(
-    SQLALCHEMY_DATABASE_URL,
-    connect_args={"check_same_thread": False},
-    poolclass=StaticPool,
-)
-TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-Base.metadata.create_all(bind=engine)
-
-
-def override_get_db():
-    try:
-        db = TestingSessionLocal()
-        yield db
-    finally:
-        db.close()
-
-
-app.dependency_overrides[get_db] = override_get_db
-
 client = TestClient(app)
-
-
-@pytest.fixture(autouse=True)
-def clear_db():
-    """Ensure each test starts with empty tables."""
-    Base.metadata.drop_all(bind=engine)
-    Base.metadata.create_all(bind=engine)
-    yield
 
 
 # ---------------------------------------------------------------------------
@@ -141,10 +107,6 @@ def test_protected_route_without_token():
 def read_me(user: User = Depends(get_current_user)):
     """Tiny protected endpoint to test get_current_user."""
     return {"id": user.id, "email": user.email}
-
-
-# Override again to include the new endpoint.
-app.dependency_overrides[get_db] = override_get_db
 
 
 def test_protected_route_missing_token():
