@@ -236,3 +236,208 @@ def test_upload_unauthenticated(upload_dir: Path):
         files={"file": ("notes.txt", io.BytesIO(b"hello"), "text/plain")},
     )
     assert resp.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+# ---------------------------------------------------------------------------
+# List documents (Subgoal 4)
+# ---------------------------------------------------------------------------
+
+
+def test_list_documents_empty(upload_dir: Path):
+    alice = _make_user("alice@example.com")
+    ws_id = _make_workspace(alice["token"])
+
+    resp = client.get(
+        f"/workspaces/{ws_id}/documents",
+        headers={"Authorization": f"Bearer {alice['token']}"},
+    )
+    assert resp.status_code == status.HTTP_200_OK
+    assert resp.json() == []
+
+
+def test_list_documents_own_workspace_only(upload_dir: Path):
+    alice = _make_user("alice@example.com")
+    bob = _make_user("bob@example.com")
+    ws_alice_1 = _make_workspace(alice["token"], "Alice WS 1")
+    ws_alice_2 = _make_workspace(alice["token"], "Alice WS 2")
+    ws_bob = _make_workspace(bob["token"], "Bob WS")
+
+    with patch("documents.process_document_task"):
+        r1 = _upload(alice["token"], ws_alice_1, "doc1.txt", b"first")
+        r2 = _upload(alice["token"], ws_alice_1, "doc2.txt", b"second")
+        _upload(alice["token"], ws_alice_2, "other_ws.txt", b"other")
+        _upload(bob["token"], ws_bob, "bob.txt", b"bob")
+
+    assert r1.status_code == status.HTTP_202_ACCEPTED
+    assert r2.status_code == status.HTTP_202_ACCEPTED
+
+    resp = client.get(
+        f"/workspaces/{ws_alice_1}/documents",
+        headers={"Authorization": f"Bearer {alice['token']}"},
+    )
+    assert resp.status_code == status.HTTP_200_OK
+    docs = resp.json()
+    assert len(docs) == 2
+    assert {d["filename"] for d in docs} == {"doc1.txt", "doc2.txt"}
+
+
+def test_list_documents_cross_user_404(upload_dir: Path):
+    alice = _make_user("alice@example.com")
+    bob = _make_user("bob@example.com")
+    ws_alice = _make_workspace(alice["token"])
+
+    resp = client.get(
+        f"/workspaces/{ws_alice}/documents",
+        headers={"Authorization": f"Bearer {bob['token']}"},
+    )
+    assert resp.status_code == status.HTTP_404_NOT_FOUND
+
+
+# ---------------------------------------------------------------------------
+# Job status polling (Subgoal 4)
+# ---------------------------------------------------------------------------
+
+
+def test_get_job_status_owner(upload_dir: Path):
+    alice = _make_user("alice@example.com")
+    ws_id = _make_workspace(alice["token"])
+
+    with patch("documents.process_document_task"):
+        up = _upload(alice["token"], ws_id, "notes.txt", b"hello")
+
+    job_id = up.json()["job"]["id"]
+    doc_id = up.json()["document"]["id"]
+
+    resp = client.get(
+        f"/workspaces/{ws_id}/jobs/{job_id}",
+        headers={"Authorization": f"Bearer {alice['token']}"},
+    )
+    assert resp.status_code == status.HTTP_200_OK
+    data = resp.json()
+    assert data["id"] == job_id
+    assert data["document_id"] == doc_id
+    assert data["workspace_id"] == ws_id
+    assert data["status"] == "queued"
+    assert data["stage"] == "queued"
+    assert data["error_message"] is None
+    assert data["retry_count"] == 0
+
+
+def test_get_job_status_cross_user_and_mismatched_workspace_404(upload_dir: Path):
+    alice = _make_user("alice@example.com")
+    bob = _make_user("bob@example.com")
+    ws_alice_1 = _make_workspace(alice["token"], "WS 1")
+    ws_alice_2 = _make_workspace(alice["token"], "WS 2")
+
+    with patch("documents.process_document_task"):
+        up = _upload(alice["token"], ws_alice_1, "notes.txt", b"hello")
+
+    job_id = up.json()["job"]["id"]
+
+    # Mismatched workspace belonging to the same user -> 404
+    resp_mismatch = client.get(
+        f"/workspaces/{ws_alice_2}/jobs/{job_id}",
+        headers={"Authorization": f"Bearer {alice['token']}"},
+    )
+    assert resp_mismatch.status_code == status.HTTP_404_NOT_FOUND
+
+    # Another user -> 404
+    resp_bob = client.get(
+        f"/workspaces/{ws_alice_1}/jobs/{job_id}",
+        headers={"Authorization": f"Bearer {bob['token']}"},
+    )
+    assert resp_bob.status_code == status.HTTP_404_NOT_FOUND
+
+    # Nonexistent job -> 404
+    resp_missing = client.get(
+        f"/workspaces/{ws_alice_1}/jobs/{uuid.uuid4()}",
+        headers={"Authorization": f"Bearer {alice['token']}"},
+    )
+    assert resp_missing.status_code == status.HTTP_404_NOT_FOUND
+
+
+# ---------------------------------------------------------------------------
+# Delete document (Subgoal 4)
+# ---------------------------------------------------------------------------
+
+
+def test_delete_document_removes_db_job_and_file(upload_dir: Path):
+    alice = _make_user("alice@example.com")
+    ws_id = _make_workspace(alice["token"])
+
+    with patch("documents.process_document_task"):
+        up = _upload(alice["token"], ws_id, "notes.txt", b"delete me")
+
+    doc_id = up.json()["document"]["id"]
+    job_id = up.json()["job"]["id"]
+
+    ws_upload = upload_dir / ws_id
+    assert len(list(ws_upload.iterdir())) == 1
+
+    del_resp = client.delete(
+        f"/workspaces/{ws_id}/documents/{doc_id}",
+        headers={"Authorization": f"Bearer {alice['token']}"},
+    )
+    assert del_resp.status_code == status.HTTP_204_NO_CONTENT
+
+    # File removed from disk
+    assert list(ws_upload.iterdir()) == []
+
+    # Document no longer listed
+    list_resp = client.get(
+        f"/workspaces/{ws_id}/documents",
+        headers={"Authorization": f"Bearer {alice['token']}"},
+    )
+    assert list_resp.status_code == status.HTTP_200_OK
+    assert list_resp.json() == []
+
+    # Associated job also removed
+    job_resp = client.get(
+        f"/workspaces/{ws_id}/jobs/{job_id}",
+        headers={"Authorization": f"Bearer {alice['token']}"},
+    )
+    assert job_resp.status_code == status.HTTP_404_NOT_FOUND
+
+
+def test_delete_document_missing_file_on_disk_still_succeeds(upload_dir: Path):
+    alice = _make_user("alice@example.com")
+    ws_id = _make_workspace(alice["token"])
+
+    with patch("documents.process_document_task"):
+        up = _upload(alice["token"], ws_id, "notes.txt", b"delete me")
+
+    doc_id = up.json()["document"]["id"]
+
+    # Remove the file manually before calling DELETE
+    for f in (upload_dir / ws_id).iterdir():
+        f.unlink()
+
+    del_resp = client.delete(
+        f"/workspaces/{ws_id}/documents/{doc_id}",
+        headers={"Authorization": f"Bearer {alice['token']}"},
+    )
+    assert del_resp.status_code == status.HTTP_204_NO_CONTENT
+
+
+def test_delete_document_cross_user_404(upload_dir: Path):
+    alice = _make_user("alice@example.com")
+    bob = _make_user("bob@example.com")
+    ws_alice = _make_workspace(alice["token"])
+
+    with patch("documents.process_document_task"):
+        up = _upload(alice["token"], ws_alice, "secret.txt", b"top secret")
+
+    doc_id = up.json()["document"]["id"]
+
+    resp = client.delete(
+        f"/workspaces/{ws_alice}/documents/{doc_id}",
+        headers={"Authorization": f"Bearer {bob['token']}"},
+    )
+    assert resp.status_code == status.HTTP_404_NOT_FOUND
+
+    # Alice's document and file are still intact
+    list_resp = client.get(
+        f"/workspaces/{ws_alice}/documents",
+        headers={"Authorization": f"Bearer {alice['token']}"},
+    )
+    assert len(list_resp.json()) == 1

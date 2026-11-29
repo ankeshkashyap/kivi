@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from auth import get_current_user
@@ -203,3 +203,84 @@ async def upload_document(
         document=DocumentResponse.model_validate(document),
         job=IngestionJobResponse.model_validate(job),
     )
+
+
+# ---------------------------------------------------------------------------
+# List, Job Polling, and Delete endpoints (Day 3, Subgoal 4)
+# ---------------------------------------------------------------------------
+
+
+@router.get("/documents", response_model=list[DocumentResponse])
+def list_documents(
+    workspace_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[Document]:
+    """List all documents in the authenticated user's workspace, newest first."""
+    _get_owned_workspace(workspace_id, db, current_user)
+    result = db.execute(
+        select(Document)
+        .where(Document.workspace_id == workspace_id)
+        .order_by(Document.created_at.desc())
+    )
+    return list(result.scalars().all())
+
+
+@router.get("/jobs/{job_id}", response_model=IngestionJobResponse)
+def get_ingestion_job(
+    workspace_id: uuid.UUID,
+    job_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> IngestionJob:
+    """Poll the status of an ingestion job scoped to the user's workspace."""
+    _get_owned_workspace(workspace_id, db, current_user)
+    job = db.execute(
+        select(IngestionJob).where(
+            IngestionJob.id == job_id,
+            IngestionJob.workspace_id == workspace_id,
+        )
+    ).scalar_one_or_none()
+    if job is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Ingestion job not found",
+        )
+    return job
+
+
+@router.delete("/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_document(
+    workspace_id: uuid.UUID,
+    document_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> None:
+    """Delete a document, its ingestion jobs, and its stored file on disk."""
+    _get_owned_workspace(workspace_id, db, current_user)
+    document = db.execute(
+        select(Document).where(
+            Document.id == document_id,
+            Document.workspace_id == workspace_id,
+        )
+    ).scalar_one_or_none()
+    if document is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found",
+        )
+
+    storage_path = Path(document.storage_path)
+
+    # Delete associated jobs explicitly so SQLite and Postgres behave identically
+    db.execute(
+        delete(IngestionJob).where(
+            IngestionJob.document_id == document.id,
+            IngestionJob.workspace_id == workspace_id,
+        )
+    )
+    db.delete(document)
+    db.commit()
+
+    # Safely remove local file if it exists (no error if already missing)
+    storage_path.unlink(missing_ok=True)
