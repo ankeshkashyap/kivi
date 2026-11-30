@@ -11,6 +11,7 @@ from celery_app import celery_app
 from config import settings
 from database import SessionLocal as DefaultSessionLocal
 from ingestion.chunker import chunk_parsed_units
+from ingestion.embeddings import EmbeddingError, embed_texts
 from ingestion.parsers import DocumentParseError, parse_document
 from models import Document, DocumentChunk, IngestionJob
 
@@ -34,6 +35,8 @@ def _sanitize_error_message(exc: Exception) -> str:
             return "Document file not found in storage."
         sanitized = _PATH_RE.sub("<file>", msg)
         return sanitized[:500]
+    if isinstance(exc, EmbeddingError):
+        return _PATH_RE.sub("<file>", str(exc))[:500]
     return "Document processing failed due to an internal error."
 
 
@@ -75,6 +78,19 @@ def process_document_task(job_id: str) -> None:
             chunk_overlap=settings.chunk_overlap,
         )
 
+        # Stage 3: Local CPU embeddings (skip when document produced 0 chunks)
+        vectors: list[list[float]] = []
+        if chunks:
+            job.status = "embedding"
+            job.stage = "embedding"
+            db.commit()
+
+            vectors = embed_texts(
+                [chunk.content for chunk in chunks],
+                model_name=settings.embedding_model_name,
+                batch_size=settings.embedding_batch_size,
+            )
+
         # Idempotent replace: clear prior chunks for this document before inserting
         db.execute(
             delete(DocumentChunk).where(
@@ -94,8 +110,10 @@ def process_document_task(job_id: str) -> None:
                         section_heading=chunk.section_heading,
                         char_count=chunk.char_count,
                         metadata_json=chunk.metadata,
+                        embedding=vec,
+                        embedding_model=settings.embedding_model_name,
                     )
-                    for chunk in chunks
+                    for chunk, vec in zip(chunks, vectors)
                 ]
             )
 

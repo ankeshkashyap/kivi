@@ -135,3 +135,43 @@ class DocumentChunkResponse(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+# ---------------------------------------------------------------------------
+# Vector Search schemas (Day 5, Subgoal 3)
+# ---------------------------------------------------------------------------
+
+
+class VectorSearchRequest(BaseModel):
+    """Dense vector similarity search request."""
+
+    query: str = Field(min_length=1)
+    top_k: int = Field(default=5, ge=1, le=50)
+    document_id: Optional[uuid.UUID] = None
+
+    @field_validator("query")
+    @classmethod
+    def reject_blank_query(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Search query must not be blank.")
+        return cleaned
+
+
+class VectorSearchResult(BaseModel):
+    """Single matched chunk with provenance and similarity score."""
+
+    chunk_id: uuid.UUID
+    document_id: uuid.UUID
+    chunk_index: int
+    page_number: Optional[int]
+    section_heading: Optional[str]
+    content: str
+    score: float
+
+
+class VectorSearchResponse(BaseModel):
+    """Dense vector search response."""
+
+    query: str
+    results: list[VectorSearchResult]
