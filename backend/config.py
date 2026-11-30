@@ -38,7 +38,13 @@ class Settings:
         self.max_upload_size_mb: int = int(os.getenv("MAX_UPLOAD_SIZE_MB", "25"))
         self.chunk_size: int = int(os.getenv("CHUNK_SIZE", "1000"))
         self.chunk_overlap: int = int(os.getenv("CHUNK_OVERLAP", "150"))
+        self.embedding_model_name: str = os.getenv(
+            "EMBEDDING_MODEL_NAME", "BAAI/bge-small-en-v1.5"
+        )
+        self.embedding_dim: int = int(os.getenv("EMBEDDING_DIM", "384"))
+        self.embedding_batch_size: int = int(os.getenv("EMBEDDING_BATCH_SIZE", "32"))
         self.validate_chunk_config()
+        self.validate_embedding_config()
 
     def validate_chunk_config(self) -> None:
         """Ensure chunking parameters are positive and overlap < size."""
@@ -46,6 +52,15 @@ class Settings:
             raise ValueError("CHUNK_SIZE and CHUNK_OVERLAP must both be > 0.")
         if self.chunk_overlap >= self.chunk_size:
             raise ValueError("CHUNK_OVERLAP must be strictly less than CHUNK_SIZE.")
+
+    def validate_embedding_config(self) -> None:
+        """Ensure embedding parameters are valid and positive."""
+        if self.embedding_dim <= 0 or self.embedding_batch_size <= 0:
+            raise ValueError(
+                "EMBEDDING_DIM and EMBEDDING_BATCH_SIZE must both be > 0."
+            )
+        if not self.embedding_model_name.strip():
+            raise ValueError("EMBEDDING_MODEL_NAME must not be empty.")
 
     def validate(self) -> None:
         """Fail fast if required configuration is missing."""
@@ -59,6 +74,7 @@ class Settings:
                 "Missing required environment variables: " + ", ".join(missing)
             )
         self.validate_chunk_config()
+        self.validate_embedding_config()
 
 
 settings = Settings()

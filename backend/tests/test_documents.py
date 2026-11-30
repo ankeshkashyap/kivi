@@ -653,3 +653,70 @@ def test_list_document_chunks_cross_user_and_mismatched_workspace_404(upload_dir
         headers={"Authorization": f"Bearer {alice['token']}"},
     )
     assert resp_missing.status_code == status.HTTP_404_NOT_FOUND
+
+
+# ---------------------------------------------------------------------------
+# Embedding persistence & config validation (Day 5, Subgoal 1)
+# ---------------------------------------------------------------------------
+
+
+def test_document_chunk_embedding_persistence(upload_dir: Path):
+    """DocumentChunk persists 384-dim embedding vectors and embedding_model on SQLite."""
+    alice = _make_user("alice@example.com")
+    ws_id = _make_workspace(alice["token"])
+
+    with patch("routers.documents.process_document_task"):
+        up = _upload(alice["token"], ws_id, "notes.txt", b"embedded chunk")
+
+    doc_id = uuid.UUID(up.json()["document"]["id"])
+    ws_uuid = uuid.UUID(ws_id)
+    vector = [0.01 * (i % 10) for i in range(384)]
+
+    db = TestingSessionLocal()
+    try:
+        chunk = DocumentChunk(
+            document_id=doc_id,
+            workspace_id=ws_uuid,
+            chunk_index=0,
+            content="embedded chunk",
+            page_number=1,
+            section_heading=None,
+            char_count=14,
+            metadata_json={"source_type": "txt"},
+            embedding=vector,
+            embedding_model="BAAI/bge-small-en-v1.5",
+        )
+        db.add(chunk)
+        db.commit()
+        db.refresh(chunk)
+
+        assert chunk.embedding is not None
+        assert len(chunk.embedding) == 384
+        assert chunk.embedding[0] == pytest.approx(0.0)
+        assert chunk.embedding_model == "BAAI/bge-small-en-v1.5"
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize(
+    ("model_name", "dim", "batch_size"),
+    [
+        ("BAAI/bge-small-en-v1.5", "0", "32"),
+        ("BAAI/bge-small-en-v1.5", "-384", "32"),
+        ("BAAI/bge-small-en-v1.5", "384", "0"),
+        ("BAAI/bge-small-en-v1.5", "384", "-8"),
+        ("   ", "384", "32"),
+    ],
+)
+def test_settings_rejects_invalid_embedding_config(
+    monkeypatch: pytest.MonkeyPatch,
+    model_name: str,
+    dim: str,
+    batch_size: str,
+):
+    """Settings rejects EMBEDDING_DIM <= 0, EMBEDDING_BATCH_SIZE <= 0, or blank model name."""
+    monkeypatch.setenv("EMBEDDING_MODEL_NAME", model_name)
+    monkeypatch.setenv("EMBEDDING_DIM", dim)
+    monkeypatch.setenv("EMBEDDING_BATCH_SIZE", batch_size)
+    with pytest.raises(ValueError):
+        Settings()

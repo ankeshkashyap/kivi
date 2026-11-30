@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -210,6 +211,11 @@ class DocumentChunk(Base):
     section_heading: Mapped[str | None] = mapped_column(String(512), nullable=True)
     char_count: Mapped[int] = mapped_column(Integer, nullable=False)
     metadata_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    embedding: Mapped[list[float] | None] = mapped_column(
+        Vector(384).with_variant(JSON(), "sqlite"),
+        nullable=True,
+    )
+    embedding_model: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
     )
