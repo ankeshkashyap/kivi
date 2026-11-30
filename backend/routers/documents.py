@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from routers.auth import get_current_user
 from config import settings
 from database import get_db
-from models import Document, IngestionJob, User, Workspace
+from models import Document, DocumentChunk, IngestionJob, User, Workspace
 from schemas import DocumentUploadResponse, DocumentResponse, IngestionJobResponse
 from tasks import process_document_task
 
@@ -272,7 +272,13 @@ def delete_document(
 
     storage_path = Path(document.storage_path)
 
-    # Delete associated jobs explicitly so SQLite and Postgres behave identically
+    # Delete associated chunks and jobs explicitly so SQLite and Postgres behave identically
+    db.execute(
+        delete(DocumentChunk).where(
+            DocumentChunk.document_id == document.id,
+            DocumentChunk.workspace_id == workspace_id,
+        )
+    )
     db.execute(
         delete(IngestionJob).where(
             IngestionJob.document_id == document.id,

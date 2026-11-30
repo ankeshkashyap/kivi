@@ -36,7 +36,16 @@ class Settings:
         self.redis_url: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
         self.upload_dir: str = os.getenv("UPLOAD_DIR", "storage/uploads")
         self.max_upload_size_mb: int = int(os.getenv("MAX_UPLOAD_SIZE_MB", "25"))
+        self.chunk_size: int = int(os.getenv("CHUNK_SIZE", "1000"))
+        self.chunk_overlap: int = int(os.getenv("CHUNK_OVERLAP", "150"))
+        self.validate_chunk_config()
 
+    def validate_chunk_config(self) -> None:
+        """Ensure chunking parameters are positive and overlap < size."""
+        if self.chunk_size <= 0 or self.chunk_overlap <= 0:
+            raise ValueError("CHUNK_SIZE and CHUNK_OVERLAP must both be > 0.")
+        if self.chunk_overlap >= self.chunk_size:
+            raise ValueError("CHUNK_OVERLAP must be strictly less than CHUNK_SIZE.")
 
     def validate(self) -> None:
         """Fail fast if required configuration is missing."""
@@ -49,6 +58,7 @@ class Settings:
             raise RuntimeError(
                 "Missing required environment variables: " + ", ".join(missing)
             )
+        self.validate_chunk_config()
 
 
 settings = Settings()

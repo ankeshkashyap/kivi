@@ -17,9 +17,10 @@ import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 
-from config import settings
+from config import Settings, settings
+from conftest import TestingSessionLocal
 from main import app
-from models import Document, IngestionJob, User, Workspace
+from models import Document, DocumentChunk, IngestionJob, User, Workspace
 from routers.auth import create_access_token, get_current_user
 
 client = TestClient(app)
@@ -441,3 +442,115 @@ def test_delete_document_cross_user_404(upload_dir: Path):
         headers={"Authorization": f"Bearer {alice['token']}"},
     )
     assert len(list_resp.json()) == 1
+
+
+# ---------------------------------------------------------------------------
+# DocumentChunk model, config validation, and delete cascade (Day 4, Subgoal 1)
+# ---------------------------------------------------------------------------
+
+
+def test_document_chunk_persistence(upload_dir: Path):
+    """DocumentChunk rows persist with provenance and metadata_json."""
+    alice = _make_user("alice@example.com")
+    ws_id = _make_workspace(alice["token"])
+
+    with patch("routers.documents.process_document_task"):
+        up = _upload(alice["token"], ws_id, "notes.txt", b"chunk source")
+
+    doc_id = uuid.UUID(up.json()["document"]["id"])
+    ws_uuid = uuid.UUID(ws_id)
+
+    db = TestingSessionLocal()
+    try:
+        chunk = DocumentChunk(
+            document_id=doc_id,
+            workspace_id=ws_uuid,
+            chunk_index=0,
+            content="chunk source",
+            page_number=1,
+            section_heading="Introduction",
+            char_count=12,
+            metadata_json={"source_type": "txt", "needs_ocr": False},
+        )
+        db.add(chunk)
+        db.commit()
+        db.refresh(chunk)
+
+        assert chunk.id is not None
+        assert chunk.document_id == doc_id
+        assert chunk.workspace_id == ws_uuid
+        assert chunk.chunk_index == 0
+        assert chunk.page_number == 1
+        assert chunk.section_heading == "Introduction"
+        assert chunk.char_count == 12
+        assert chunk.metadata_json == {"source_type": "txt", "needs_ocr": False}
+        assert chunk.created_at is not None
+    finally:
+        db.close()
+
+
+def test_delete_document_removes_associated_chunks(upload_dir: Path):
+    """DELETE /documents/{id} removes all associated DocumentChunk rows."""
+    alice = _make_user("alice@example.com")
+    ws_id = _make_workspace(alice["token"])
+
+    with patch("routers.documents.process_document_task"):
+        up = _upload(alice["token"], ws_id, "notes.txt", b"multi chunk content")
+
+    doc_id = uuid.UUID(up.json()["document"]["id"])
+    ws_uuid = uuid.UUID(ws_id)
+
+    db = TestingSessionLocal()
+    try:
+        for idx in range(3):
+            db.add(
+                DocumentChunk(
+                    document_id=doc_id,
+                    workspace_id=ws_uuid,
+                    chunk_index=idx,
+                    content=f"chunk {idx}",
+                    page_number=idx + 1,
+                    section_heading=None,
+                    char_count=7,
+                    metadata_json={"source_type": "txt"},
+                )
+            )
+        db.commit()
+        assert db.query(DocumentChunk).filter(DocumentChunk.document_id == doc_id).count() == 3
+    finally:
+        db.close()
+
+    del_resp = client.delete(
+        f"/workspaces/{ws_id}/documents/{doc_id}",
+        headers={"Authorization": f"Bearer {alice['token']}"},
+    )
+    assert del_resp.status_code == status.HTTP_204_NO_CONTENT
+
+    db = TestingSessionLocal()
+    try:
+        assert db.query(DocumentChunk).filter(DocumentChunk.document_id == doc_id).count() == 0
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize(
+    ("chunk_size", "chunk_overlap"),
+    [
+        ("0", "10"),
+        ("-100", "10"),
+        ("100", "0"),
+        ("100", "-5"),
+        ("100", "100"),
+        ("100", "150"),
+    ],
+)
+def test_settings_rejects_invalid_chunk_config(
+    monkeypatch: pytest.MonkeyPatch,
+    chunk_size: str,
+    chunk_overlap: str,
+):
+    """Settings rejects CHUNK_SIZE <= 0, CHUNK_OVERLAP <= 0, or CHUNK_OVERLAP >= CHUNK_SIZE."""
+    monkeypatch.setenv("CHUNK_SIZE", chunk_size)
+    monkeypatch.setenv("CHUNK_OVERLAP", chunk_overlap)
+    with pytest.raises(ValueError):
+        Settings()
