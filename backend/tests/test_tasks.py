@@ -1,11 +1,17 @@
-"""Unit tests for Celery ingestion tasks."""
-import uuid
-from unittest.mock import patch, MagicMock
+"""Unit tests for Celery ingestion tasks (Day 4, Subgoal 4)."""
 
+from __future__ import annotations
+
+import uuid
+from pathlib import Path
+
+import pymupdf
 import pytest
+from sqlalchemy import select
 
 from conftest import TestingSessionLocal
-from models import Document, IngestionJob
+from ingestion.parsers import DocumentParseError
+from models import Document, DocumentChunk, IngestionJob
 from tasks import process_document_task, set_session_local
 
 
@@ -15,61 +21,161 @@ def task_db_session():
     set_session_local(TestingSessionLocal)
     yield
     from database import SessionLocal as DefaultSessionLocal
+
     set_session_local(DefaultSessionLocal)
 
 
-def test_process_document_task_transitions_to_completed():
-    """Test that process_document_task transitions a queued job and document to completed."""
+def _create_doc_and_job(
+    db,
+    *,
+    filename: str,
+    file_type: str,
+    storage_path: Path,
+) -> tuple[Document, IngestionJob]:
+    workspace_id = uuid.uuid4()
+    document = Document(
+        workspace_id=workspace_id,
+        filename=filename,
+        file_type=file_type,
+        file_size_bytes=storage_path.stat().st_size if storage_path.exists() else 0,
+        storage_path=str(storage_path),
+        content_hash="a" * 64,
+        status="queued",
+    )
+    db.add(document)
+    db.flush()
+
+    job = IngestionJob(
+        document_id=document.id,
+        workspace_id=workspace_id,
+        status="queued",
+        stage="queued",
+    )
+    db.add(job)
+    db.commit()
+    db.refresh(document)
+    db.refresh(job)
+    return document, job
+
+
+def test_process_document_task_transitions_to_completed(tmp_path: Path):
+    """Test that process_document_task parses a real TXT file and persists chunks."""
+    txt_file = tmp_path / "test.txt"
+    txt_file.write_text("Hello Kivi ingestion pipeline.", encoding="utf-8")
+
     db = TestingSessionLocal()
     try:
-        # Create a workspace-like document and job
-        workspace_id = uuid.uuid4()
-        document = Document(
-            workspace_id=workspace_id,
-            filename="test.txt",
-            file_type="txt",
-            file_size_bytes=100,
-            storage_path="test.txt",
-            content_hash="a" * 64,
-            status="queued",
+        document, job = _create_doc_and_job(
+            db, filename="test.txt", file_type="txt", storage_path=txt_file
         )
-        db.add(document)
-        db.flush()
-
-        job = IngestionJob(
-            document_id=document.id,
-            workspace_id=workspace_id,
-            status="queued",
-            stage="queued",
-        )
-        db.add(job)
-        db.commit()
-        db.refresh(job)
-        db.refresh(document)
-
-        # Verify initial state
-        assert document.status == "queued"
-        assert job.status == "queued"
-        assert job.stage == "queued"
-
-        # Call the task directly (not via .delay())
         process_document_task(str(job.id))
 
-        # Refresh from DB
         db.refresh(job)
         db.refresh(document)
 
-        # Verify final state
         assert document.status == "completed"
         assert job.status == "completed"
         assert job.stage == "completed"
+        assert job.error_message is None
+
+        chunks = db.execute(
+            select(DocumentChunk)
+            .where(DocumentChunk.document_id == document.id)
+            .order_by(DocumentChunk.chunk_index.asc())
+        ).scalars().all()
+        assert len(chunks) == 1
+        assert chunks[0].content == "Hello Kivi ingestion pipeline."
+        assert chunks[0].workspace_id == document.workspace_id
+    finally:
+        db.close()
+
+
+def test_process_document_task_pdf_and_idempotency(tmp_path: Path):
+    """End-to-end multi-page PDF ingestion and idempotent re-run produce exact chunks."""
+    pdf_path = tmp_path / "multi.pdf"
+    pdf = pymupdf.open()
+    p1 = pdf.new_page()
+    p1.insert_text((72, 72), "Page one has sufficient digital text for chunking.")
+    p2 = pdf.new_page()
+    p2.insert_text((72, 72), "Page two also has sufficient digital text for chunking.")
+    pdf.save(str(pdf_path))
+    pdf.close()
+
+    db = TestingSessionLocal()
+    try:
+        document, job = _create_doc_and_job(
+            db, filename="multi.pdf", file_type="pdf", storage_path=pdf_path
+        )
+
+        process_document_task(str(job.id))
+        process_document_task(str(job.id))  # second run must be idempotent
+
+        db.refresh(job)
+        db.refresh(document)
+        assert job.status == "completed"
+        assert document.status == "completed"
+
+        chunks = db.execute(
+            select(DocumentChunk)
+            .where(DocumentChunk.document_id == document.id)
+            .order_by(DocumentChunk.chunk_index.asc())
+        ).scalars().all()
+        assert len(chunks) == 2
+        assert [c.chunk_index for c in chunks] == [0, 1]
+        assert [c.page_number for c in chunks] == [1, 2]
+    finally:
+        db.close()
+
+
+def test_process_document_task_markdown_preserves_headings(tmp_path: Path):
+    """Markdown ingestion persists section_heading provenance on DocumentChunk rows."""
+    md_path = tmp_path / "notes.md"
+    md_path.write_text("# Architecture\nFastAPI backend.\n\n## Storage\nPostgreSQL.", encoding="utf-8")
+
+    db = TestingSessionLocal()
+    try:
+        document, job = _create_doc_and_job(
+            db, filename="notes.md", file_type="md", storage_path=md_path
+        )
+        process_document_task(str(job.id))
+
+        chunks = db.execute(
+            select(DocumentChunk)
+            .where(DocumentChunk.document_id == document.id)
+            .order_by(DocumentChunk.chunk_index.asc())
+        ).scalars().all()
+        assert len(chunks) == 2
+        assert chunks[0].section_heading == "Architecture"
+        assert chunks[1].section_heading == "Architecture > Storage"
+    finally:
+        db.close()
+
+
+def test_process_document_task_csv_completes_with_zero_chunks(tmp_path: Path):
+    """CSV documents complete cleanly with 0 text chunks."""
+    csv_path = tmp_path / "metrics.csv"
+    csv_path.write_text("col_a,col_b\n1,2\n", encoding="utf-8")
+
+    db = TestingSessionLocal()
+    try:
+        document, job = _create_doc_and_job(
+            db, filename="metrics.csv", file_type="csv", storage_path=csv_path
+        )
+        process_document_task(str(job.id))
+
+        db.refresh(job)
+        db.refresh(document)
+        assert job.status == "completed"
+        assert document.status == "completed"
+
+        chunk_count = db.query(DocumentChunk).filter(DocumentChunk.document_id == document.id).count()
+        assert chunk_count == 0
     finally:
         db.close()
 
 
 def test_process_document_task_handles_missing_job():
     """Test that process_document_task handles missing job_id gracefully."""
-    # Should not raise an exception
     process_document_task(str(uuid.uuid4()))
     process_document_task("not-a-uuid")
 
@@ -80,7 +186,7 @@ def test_process_document_task_handles_missing_document():
     try:
         workspace_id = uuid.uuid4()
         job = IngestionJob(
-            document_id=uuid.uuid4(),  # Non-existent document
+            document_id=uuid.uuid4(),
             workspace_id=workspace_id,
             status="queued",
             stage="queued",
@@ -89,61 +195,56 @@ def test_process_document_task_handles_missing_document():
         db.commit()
         db.refresh(job)
 
-        # Should not raise an exception (just returns early)
         process_document_task(str(job.id))
 
         db.refresh(job)
-        assert job.status == "queued"  # No change
+        assert job.status == "queued"
     finally:
         db.close()
 
 
-def test_process_document_task_handles_exception():
-    """Test that process_document_task sets failed status on exception."""
-    # This test verifies the task doesn't crash on exception.
-    # Detailed state verification is hard due to session isolation in tests.
+def test_process_document_task_corrupted_pdf_marks_failed(tmp_path: Path):
+    """Corrupted PDF marks job and document failed with a sanitized error_message."""
+    bad_pdf = tmp_path / "corrupt.pdf"
+    bad_pdf.write_bytes(b"%PDF-1.4\nnot-valid-pdf")
+
     db = TestingSessionLocal()
     try:
-        workspace_id = uuid.uuid4()
-        document = Document(
-            workspace_id=workspace_id,
-            filename="test.txt",
-            file_type="txt",
-            file_size_bytes=100,
-            storage_path="test.txt",
-            content_hash="a" * 64,
-            status="queued",
+        document, job = _create_doc_and_job(
+            db, filename="corrupt.pdf", file_type="pdf", storage_path=bad_pdf
         )
-        db.add(document)
-        db.flush()
 
-        job = IngestionJob(
-            document_id=document.id,
-            workspace_id=workspace_id,
-            status="queued",
-            stage="queued",
-        )
-        db.add(job)
-        db.commit()
+        with pytest.raises(DocumentParseError):
+            process_document_task(str(job.id))
+
         db.refresh(job)
         db.refresh(document)
+        assert job.status == "failed"
+        assert document.status == "failed"
+        assert job.error_message is not None
+        assert str(tmp_path) not in job.error_message
+    finally:
+        db.close()
 
-        # Patch the task's internal logic to raise an exception
-        original_run = process_document_task.run
-        def failing_task(*args, **kwargs):
-            raise ValueError("Simulated extraction error")
-        
-        process_document_task.run = failing_task
-        
-        try:
+
+def test_process_document_task_missing_file_marks_failed_without_path_leak(tmp_path: Path):
+    """Missing file on disk marks job/document failed without leaking local paths."""
+    missing_path = tmp_path / "secret_dir" / "gone.txt"
+
+    db = TestingSessionLocal()
+    try:
+        document, job = _create_doc_and_job(
+            db, filename="gone.txt", file_type="txt", storage_path=missing_path
+        )
+
+        with pytest.raises(DocumentParseError):
             process_document_task(str(job.id))
-        except ValueError:
-            pass  # Expected
-        finally:
-            process_document_task.run = original_run
 
-        # Just verify it doesn't crash - detailed state check requires
-        # separate session handling which is complex in unit tests
-        assert True
+        db.refresh(job)
+        db.refresh(document)
+        assert job.status == "failed"
+        assert document.status == "failed"
+        assert job.error_message == "Document file not found in storage."
+        assert str(tmp_path) not in job.error_message
     finally:
         db.close()

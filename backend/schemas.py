@@ -1,7 +1,7 @@
 """Pydantic schemas for auth requests and responses."""
 
 from datetime import datetime
-from typing import Optional
+from typing import Any, Optional
 import uuid
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
@@ -118,3 +118,20 @@ class DocumentUploadResponse(BaseModel):
 
     document: DocumentResponse
     job: IngestionJobResponse
+
+
+class DocumentChunkResponse(BaseModel):
+    """Public representation of an extracted document chunk."""
+
+    id: uuid.UUID
+    document_id: uuid.UUID
+    workspace_id: uuid.UUID
+    chunk_index: int
+    content: str
+    page_number: Optional[int]
+    section_heading: Optional[str]
+    char_count: int
+    metadata_json: Optional[dict[str, Any]]
+    created_at: datetime
+
+    model_config = {"from_attributes": True}

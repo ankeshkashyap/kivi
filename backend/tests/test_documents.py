@@ -554,3 +554,102 @@ def test_settings_rejects_invalid_chunk_config(
     monkeypatch.setenv("CHUNK_OVERLAP", chunk_overlap)
     with pytest.raises(ValueError):
         Settings()
+
+
+# ---------------------------------------------------------------------------
+# Chunk inspection endpoint (Day 4, Subgoal 4)
+# ---------------------------------------------------------------------------
+
+
+def test_list_document_chunks_empty_before_ingestion(upload_dir: Path):
+    """GET /documents/{id}/chunks returns [] before ingestion runs."""
+    alice = _make_user("alice@example.com")
+    ws_id = _make_workspace(alice["token"])
+
+    with patch("routers.documents.process_document_task"):
+        up = _upload(alice["token"], ws_id, "notes.txt", b"hello")
+
+    doc_id = up.json()["document"]["id"]
+    resp = client.get(
+        f"/workspaces/{ws_id}/documents/{doc_id}/chunks",
+        headers={"Authorization": f"Bearer {alice['token']}"},
+    )
+    assert resp.status_code == status.HTTP_200_OK
+    assert resp.json() == []
+
+
+def test_list_document_chunks_ordered_for_owner(upload_dir: Path):
+    """GET /documents/{id}/chunks returns chunks ordered by chunk_index with page numbers."""
+    alice = _make_user("alice@example.com")
+    ws_id = _make_workspace(alice["token"])
+
+    with patch("routers.documents.process_document_task"):
+        up = _upload(alice["token"], ws_id, "notes.txt", b"hello")
+
+    doc_id = uuid.UUID(up.json()["document"]["id"])
+    ws_uuid = uuid.UUID(ws_id)
+
+    db = TestingSessionLocal()
+    try:
+        # Insert out of order to verify ORDER BY chunk_index ASC
+        for idx, page in [(2, 2), (0, 1), (1, 1)]:
+            db.add(
+                DocumentChunk(
+                    document_id=doc_id,
+                    workspace_id=ws_uuid,
+                    chunk_index=idx,
+                    content=f"chunk {idx}",
+                    page_number=page,
+                    section_heading="Section A",
+                    char_count=7,
+                    metadata_json={"source_type": "pdf"},
+                )
+            )
+        db.commit()
+    finally:
+        db.close()
+
+    resp = client.get(
+        f"/workspaces/{ws_id}/documents/{doc_id}/chunks",
+        headers={"Authorization": f"Bearer {alice['token']}"},
+    )
+    assert resp.status_code == status.HTTP_200_OK
+    chunks = resp.json()
+    assert [c["chunk_index"] for c in chunks] == [0, 1, 2]
+    assert [c["page_number"] for c in chunks] == [1, 1, 2]
+    assert chunks[0]["section_heading"] == "Section A"
+    assert chunks[0]["content"] == "chunk 0"
+
+
+def test_list_document_chunks_cross_user_and_mismatched_workspace_404(upload_dir: Path):
+    """GET /documents/{id}/chunks returns 404 for another user or mismatched workspace."""
+    alice = _make_user("alice@example.com")
+    bob = _make_user("bob@example.com")
+    ws_alice_1 = _make_workspace(alice["token"], "WS 1")
+    ws_alice_2 = _make_workspace(alice["token"], "WS 2")
+
+    with patch("routers.documents.process_document_task"):
+        up = _upload(alice["token"], ws_alice_1, "notes.txt", b"hello")
+
+    doc_id = up.json()["document"]["id"]
+
+    # Another user -> 404
+    resp_bob = client.get(
+        f"/workspaces/{ws_alice_1}/documents/{doc_id}/chunks",
+        headers={"Authorization": f"Bearer {bob['token']}"},
+    )
+    assert resp_bob.status_code == status.HTTP_404_NOT_FOUND
+
+    # Mismatched workspace -> 404
+    resp_mismatch = client.get(
+        f"/workspaces/{ws_alice_2}/documents/{doc_id}/chunks",
+        headers={"Authorization": f"Bearer {alice['token']}"},
+    )
+    assert resp_mismatch.status_code == status.HTTP_404_NOT_FOUND
+
+    # Nonexistent document -> 404
+    resp_missing = client.get(
+        f"/workspaces/{ws_alice_1}/documents/{uuid.uuid4()}/chunks",
+        headers={"Authorization": f"Bearer {alice['token']}"},
+    )
+    assert resp_missing.status_code == status.HTTP_404_NOT_FOUND

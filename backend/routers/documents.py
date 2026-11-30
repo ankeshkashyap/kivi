@@ -17,7 +17,12 @@ from routers.auth import get_current_user
 from config import settings
 from database import get_db
 from models import Document, DocumentChunk, IngestionJob, User, Workspace
-from schemas import DocumentUploadResponse, DocumentResponse, IngestionJobResponse
+from schemas import (
+    DocumentChunkResponse,
+    DocumentResponse,
+    DocumentUploadResponse,
+    IngestionJobResponse,
+)
 from tasks import process_document_task
 
 router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["documents"])
@@ -290,3 +295,38 @@ def delete_document(
 
     # Safely remove local file if it exists (no error if already missing)
     storage_path.unlink(missing_ok=True)
+
+
+@router.get(
+    "/documents/{document_id}/chunks",
+    response_model=list[DocumentChunkResponse],
+)
+def list_document_chunks(
+    workspace_id: uuid.UUID,
+    document_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[DocumentChunk]:
+    """List extracted chunks for a workspace document ordered by chunk_index."""
+    _get_owned_workspace(workspace_id, db, current_user)
+    document = db.execute(
+        select(Document).where(
+            Document.id == document_id,
+            Document.workspace_id == workspace_id,
+        )
+    ).scalar_one_or_none()
+    if document is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found",
+        )
+
+    result = db.execute(
+        select(DocumentChunk)
+        .where(
+            DocumentChunk.document_id == document_id,
+            DocumentChunk.workspace_id == workspace_id,
+        )
+        .order_by(DocumentChunk.chunk_index.asc())
+    )
+    return list(result.scalars().all())
