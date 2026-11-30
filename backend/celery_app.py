@@ -6,6 +6,7 @@ celery_app = Celery(
     "kivi",
     broker=settings.redis_url,
     backend=settings.redis_url,
+    include=["tasks"]
 )
 
 celery_app.conf.update(
