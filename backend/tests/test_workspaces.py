@@ -11,7 +11,7 @@ from conftest import engine
 from config import settings
 from main import app
 from models import User, Workspace
-from auth import (
+from routers.auth import (
     create_access_token,
     get_current_user,
 )

@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from auth import get_current_user
+from routers.auth import get_current_user
 from database import get_db
 from models import User, Workspace
 from schemas import WorkspaceCreate, WorkspaceResponse, WorkspaceUpdate

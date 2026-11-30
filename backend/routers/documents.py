@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from auth import get_current_user
+from routers.auth import get_current_user
 from config import settings
 from database import get_db
 from models import Document, IngestionJob, User, Workspace

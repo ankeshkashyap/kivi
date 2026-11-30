@@ -1,9 +1,9 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from auth import router as auth_router
-from workspaces import router as workspaces_router
-from documents import router as documents_router
+from routers.auth import router as auth_router
+from routers.workspaces import router as workspaces_router
+from routers.documents import router as documents_router
 
 app = FastAPI(title="Kivi API")
 app.add_middleware(

@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 from config import settings
 from main import app
 from models import Document, IngestionJob, User, Workspace
-from auth import create_access_token, get_current_user
+from routers.auth import create_access_token, get_current_user
 
 client = TestClient(app)
 
@@ -75,7 +75,7 @@ def test_upload_txt_happy_path(upload_dir: Path):
     alice = _make_user("alice@example.com")
     ws_id = _make_workspace(alice["token"])
 
-    with patch("documents.process_document_task") as mock_task:
+    with patch("routers.documents.process_document_task") as mock_task:
         mock_delay = MagicMock()
         mock_task.delay = mock_delay
 
@@ -116,7 +116,7 @@ def test_upload_pdf_happy_path(upload_dir: Path):
     # Minimal valid PDF magic bytes
     pdf_content = b"%PDF-1.4 fake pdf content"
 
-    with patch("documents.process_document_task") as mock_task:
+    with patch("routers.documents.process_document_task") as mock_task:
         mock_task.delay = MagicMock()
         resp = _upload(alice["token"], ws_id, "report.pdf", pdf_content)
 
@@ -136,7 +136,7 @@ def test_upload_cross_user_404(upload_dir: Path):
 
     ws_id = _make_workspace(alice["token"])
 
-    with patch("documents.process_document_task"):
+    with patch("routers.documents.process_document_task"):
         resp = _upload(bob["token"], ws_id, "evil.txt", b"I shouldn't be here")
 
     assert resp.status_code == status.HTTP_404_NOT_FOUND
@@ -151,7 +151,7 @@ def test_upload_unsupported_extension(upload_dir: Path):
     alice = _make_user("alice@example.com")
     ws_id = _make_workspace(alice["token"])
 
-    with patch("documents.process_document_task"):
+    with patch("routers.documents.process_document_task"):
         resp = _upload(alice["token"], ws_id, "malware.exe", b"MZ\x00\x00")
 
     assert resp.status_code == status.HTTP_400_BAD_REQUEST
@@ -171,7 +171,7 @@ def test_upload_oversized_file(upload_dir: Path, monkeypatch: pytest.MonkeyPatch
     # Drop limit to 1 byte so we don't have to allocate 25 MB in a test
     monkeypatch.setattr(settings, "max_upload_size_mb", 0)  # 0 MB = 0 bytes allowed
 
-    with patch("documents.process_document_task"):
+    with patch("routers.documents.process_document_task"):
         resp = _upload(alice["token"], ws_id, "big.txt", b"X")
 
     assert resp.status_code == status.HTTP_413_CONTENT_TOO_LARGE
@@ -186,7 +186,7 @@ def test_upload_empty_file(upload_dir: Path):
     alice = _make_user("alice@example.com")
     ws_id = _make_workspace(alice["token"])
 
-    with patch("documents.process_document_task"):
+    with patch("routers.documents.process_document_task"):
         resp = _upload(alice["token"], ws_id, "empty.txt", b"")
 
     assert resp.status_code == status.HTTP_400_BAD_REQUEST
@@ -203,7 +203,7 @@ def test_path_traversal_sanitized(upload_dir: Path):
     alice = _make_user("alice@example.com")
     ws_id = _make_workspace(alice["token"])
 
-    with patch("documents.process_document_task"):
+    with patch("routers.documents.process_document_task"):
         resp = _upload(alice["token"], ws_id, "../../evil.txt", b"I'm evil")
 
     # Upload should succeed (txt is allowed)
@@ -262,7 +262,7 @@ def test_list_documents_own_workspace_only(upload_dir: Path):
     ws_alice_2 = _make_workspace(alice["token"], "Alice WS 2")
     ws_bob = _make_workspace(bob["token"], "Bob WS")
 
-    with patch("documents.process_document_task"):
+    with patch("routers.documents.process_document_task"):
         r1 = _upload(alice["token"], ws_alice_1, "doc1.txt", b"first")
         r2 = _upload(alice["token"], ws_alice_1, "doc2.txt", b"second")
         _upload(alice["token"], ws_alice_2, "other_ws.txt", b"other")
@@ -302,7 +302,7 @@ def test_get_job_status_owner(upload_dir: Path):
     alice = _make_user("alice@example.com")
     ws_id = _make_workspace(alice["token"])
 
-    with patch("documents.process_document_task"):
+    with patch("routers.documents.process_document_task"):
         up = _upload(alice["token"], ws_id, "notes.txt", b"hello")
 
     job_id = up.json()["job"]["id"]
@@ -329,7 +329,7 @@ def test_get_job_status_cross_user_and_mismatched_workspace_404(upload_dir: Path
     ws_alice_1 = _make_workspace(alice["token"], "WS 1")
     ws_alice_2 = _make_workspace(alice["token"], "WS 2")
 
-    with patch("documents.process_document_task"):
+    with patch("routers.documents.process_document_task"):
         up = _upload(alice["token"], ws_alice_1, "notes.txt", b"hello")
 
     job_id = up.json()["job"]["id"]
@@ -365,7 +365,7 @@ def test_delete_document_removes_db_job_and_file(upload_dir: Path):
     alice = _make_user("alice@example.com")
     ws_id = _make_workspace(alice["token"])
 
-    with patch("documents.process_document_task"):
+    with patch("routers.documents.process_document_task"):
         up = _upload(alice["token"], ws_id, "notes.txt", b"delete me")
 
     doc_id = up.json()["document"]["id"]
@@ -403,7 +403,7 @@ def test_delete_document_missing_file_on_disk_still_succeeds(upload_dir: Path):
     alice = _make_user("alice@example.com")
     ws_id = _make_workspace(alice["token"])
 
-    with patch("documents.process_document_task"):
+    with patch("routers.documents.process_document_task"):
         up = _upload(alice["token"], ws_id, "notes.txt", b"delete me")
 
     doc_id = up.json()["document"]["id"]
@@ -424,7 +424,7 @@ def test_delete_document_cross_user_404(upload_dir: Path):
     bob = _make_user("bob@example.com")
     ws_alice = _make_workspace(alice["token"])
 
-    with patch("documents.process_document_task"):
+    with patch("routers.documents.process_document_task"):
         up = _upload(alice["token"], ws_alice, "secret.txt", b"top secret")
 
     doc_id = up.json()["document"]["id"]
