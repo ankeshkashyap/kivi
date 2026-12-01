@@ -70,11 +70,24 @@ class Settings:
             os.getenv("GEMINI_TIMEOUT_SECONDS", "10.0")
         )
 
+        # Answer generation & conversational memory
+        self.gemini_generation_model: str = os.getenv(
+            "GEMINI_GENERATION_MODEL", "gemini-3.8-flash"
+        )
+        self.conversation_history_limit: int = int(
+            os.getenv("CONVERSATION_HISTORY_LIMIT", "6")
+        )
+        self.rag_context_max_chars: int = int(
+            os.getenv("RAG_CONTEXT_MAX_CHARS", "12000")
+        )
+        self.rag_default_top_k: int = int(os.getenv("RAG_DEFAULT_TOP_K", "5"))
+
         self.validate_chunk_config()
         self.validate_embedding_config()
         self.validate_retrieval_config()
         self.validate_reranker_config()
         self.validate_expansion_config()
+        self.validate_generation_config()
 
     def validate_chunk_config(self) -> None:
         """Ensure chunking parameters are positive and overlap < size."""
@@ -115,6 +128,17 @@ class Settings:
         if self.gemini_timeout_seconds <= 0:
             raise ValueError("GEMINI_TIMEOUT_SECONDS must be > 0.")
 
+    def validate_generation_config(self) -> None:
+        """Ensure generation and conversational memory parameters are valid."""
+        if not self.gemini_generation_model.strip():
+            raise ValueError("GEMINI_GENERATION_MODEL must not be empty.")
+        if self.conversation_history_limit < 0:
+            raise ValueError("CONVERSATION_HISTORY_LIMIT must be >= 0.")
+        if self.rag_context_max_chars <= 0:
+            raise ValueError("RAG_CONTEXT_MAX_CHARS must be > 0.")
+        if not (1 <= self.rag_default_top_k <= 50):
+            raise ValueError("RAG_DEFAULT_TOP_K must be between 1 and 50.")
+
     def validate(self) -> None:
         """Fail fast if required configuration is missing."""
         missing = []
@@ -131,6 +155,7 @@ class Settings:
         self.validate_retrieval_config()
         self.validate_reranker_config()
         self.validate_expansion_config()
+        self.validate_generation_config()
 
 
 settings = Settings()
