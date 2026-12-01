@@ -50,9 +50,18 @@ class Settings:
             os.getenv("HYBRID_CANDIDATE_LIMIT", "20")
         )
 
+        # Cross-encoder reranker
+        self.reranker_model_name: str = os.getenv(
+            "RERANKER_MODEL_NAME", "cross-encoder/ms-marco-MiniLM-L6-v2"
+        )
+        self.reranker_candidate_limit: int = int(
+            os.getenv("RERANKER_CANDIDATE_LIMIT", "20")
+        )
+
         self.validate_chunk_config()
         self.validate_embedding_config()
         self.validate_retrieval_config()
+        self.validate_reranker_config()
 
     def validate_chunk_config(self) -> None:
         """Ensure chunking parameters are positive and overlap < size."""
@@ -77,6 +86,13 @@ class Settings:
                 "RRF_K and HYBRID_CANDIDATE_LIMIT must both be > 0."
             )
 
+    def validate_reranker_config(self) -> None:
+        """Ensure cross-encoder reranker parameters are valid."""
+        if self.reranker_candidate_limit <= 0:
+            raise ValueError("RERANKER_CANDIDATE_LIMIT must be > 0.")
+        if not self.reranker_model_name.strip():
+            raise ValueError("RERANKER_MODEL_NAME must not be empty.")
+
     def validate(self) -> None:
         """Fail fast if required configuration is missing."""
         missing = []
@@ -91,6 +107,7 @@ class Settings:
         self.validate_chunk_config()
         self.validate_embedding_config()
         self.validate_retrieval_config()
+        self.validate_reranker_config()
 
 
 settings = Settings()
