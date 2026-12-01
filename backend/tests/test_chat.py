@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from unittest.mock import MagicMock, patch
 
@@ -12,9 +13,13 @@ from sqlalchemy import select
 
 from config import settings
 from conftest import TestingSessionLocal
+from generation.citations import (
+    CITATION_RESPONSE_SCHEMA,
+    CITATION_SYSTEM_INSTRUCTION,
+)
 from generation.llm_client import LLMRateLimitError, LLMUnavailableError
 from main import app
-from models import Document, DocumentChunk, Message
+from models import Citation, Document, DocumentChunk, Message
 from retrieval.reranker import clear_reranker_cache
 
 client = TestClient(app)
@@ -355,3 +360,122 @@ def test_chat_validation_auth_and_isolation():
         ).status_code
         == status.HTTP_404_NOT_FOUND
     )
+
+
+def test_chat_structured_json_persists_verified_citations_and_strips_fabricated():
+    """Structured JSON persists verified citations, strips fake indices, and surfaces in GET."""
+    token = _make_user("alice@example.com")
+    ws_id = _make_workspace(token)
+    conv_id = _make_conversation(token, ws_id)
+    doc_id = _seed_doc_with_chunks(
+        ws_id,
+        "paper.pdf",
+        [(0, "RRF fuses dense and lexical rankings.", 5, "Fusion", _basis_vec(1))],
+    )
+
+    fake_encoder = MagicMock()
+    fake_encoder.predict.return_value = [0.95]
+
+    structured_json = json.dumps(
+        {
+            "answer": "RRF fuses dense and lexical rankings [1].",
+            "insufficient_evidence": False,
+            "citations": [
+                {"evidence_index": 1, "quote": "RRF fuses dense and lexical rankings."},
+                {"evidence_index": 99, "quote": "Fabricated citation."},
+            ],
+        }
+    )
+
+    with (
+        patch("routers.chat.embed_query", return_value=_basis_vec(1)),
+        patch("retrieval.reranker.CrossEncoder", return_value=fake_encoder),
+        patch("generation.chat_service.generate_text", return_value=structured_json) as mock_gen,
+    ):
+        resp = client.post(
+            f"/workspaces/{ws_id}/conversations/{conv_id}/messages",
+            json={"question": "What does RRF do?"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+    assert resp.status_code == status.HTTP_200_OK
+    gen_kwargs = mock_gen.call_args[1]
+    assert gen_kwargs["system_instruction"] == CITATION_SYSTEM_INSTRUCTION
+    assert gen_kwargs["response_mime_type"] == "application/json"
+    assert gen_kwargs["response_schema"] == CITATION_RESPONSE_SCHEMA
+
+    data = resp.json()
+    assert data["assistant_message"]["content"] == "RRF fuses dense and lexical rankings [1]."
+    assert len(data["citations"]) == 1
+    assert data["citations"][0]["document_id"] == doc_id
+    assert data["citations"][0]["document_title"] == "paper.pdf"
+    assert data["citations"][0]["page_number"] == 5
+    assert data["assistant_message"]["citations"] == data["citations"]
+
+    # History endpoint returns persisted citations on assistant message and [] on user
+    history = client.get(
+        f"/workspaces/{ws_id}/conversations/{conv_id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert history.status_code == status.HTTP_200_OK
+    msgs = history.json()["messages"]
+    assert msgs[0]["citations"] == []
+    assert len(msgs[1]["citations"]) == 1
+    assert msgs[1]["citations"][0]["evidence_index"] == 1
+
+
+def test_chat_structured_insufficient_evidence_and_error_rollback_citations():
+    """Model insufficient_evidence=True persists [] citations; 429/503 leaves 0 citations."""
+    token = _make_user("alice@example.com")
+    ws_id = _make_workspace(token)
+    conv_id = _make_conversation(token, ws_id)
+    _seed_doc_with_chunks(
+        ws_id,
+        "paper.pdf",
+        [(0, "Unrelated paragraph.", 1, "Intro", _basis_vec(1))],
+    )
+
+    fake_encoder = MagicMock()
+    fake_encoder.predict.return_value = [0.6]
+
+    # 429 error leaves 0 messages and 0 citations
+    with (
+        patch("routers.chat.embed_query", return_value=_basis_vec(1)),
+        patch("retrieval.reranker.CrossEncoder", return_value=fake_encoder),
+        patch("generation.chat_service.generate_text", side_effect=LLMRateLimitError("429")),
+    ):
+        r429 = client.post(
+            f"/workspaces/{ws_id}/conversations/{conv_id}/messages",
+            json={"question": "Missing fact?"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+    assert r429.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+
+    db = TestingSessionLocal()
+    try:
+        assert db.execute(select(Message)).scalars().all() == []
+        assert db.execute(select(Citation)).scalars().all() == []
+    finally:
+        db.close()
+
+    # insufficient_evidence=True from structured JSON persists 0 citations
+    insufficient_json = json.dumps(
+        {
+            "answer": "The document does not mention that topic.",
+            "insufficient_evidence": True,
+            "citations": [],
+        }
+    )
+    with (
+        patch("routers.chat.embed_query", return_value=_basis_vec(1)),
+        patch("retrieval.reranker.CrossEncoder", return_value=fake_encoder),
+        patch("generation.chat_service.generate_text", return_value=insufficient_json),
+    ):
+        ok = client.post(
+            f"/workspaces/{ws_id}/conversations/{conv_id}/messages",
+            json={"question": "Missing fact?"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+    assert ok.status_code == status.HTTP_200_OK
+    assert ok.json()["insufficient_evidence"] is True
+    assert ok.json()["citations"] == []

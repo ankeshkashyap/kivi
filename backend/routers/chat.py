@@ -6,7 +6,7 @@ import uuid
 
 from fastapi import APIRouter, Body, Depends, HTTPException, status
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from database import get_db
 from generation.chat_service import run_chat_turn
@@ -111,6 +111,7 @@ def get_conversation(
     conv = _get_owned_conversation(workspace_id, conversation_id, db, current_user)
     messages = db.execute(
         select(Message)
+        .options(selectinload(Message.citations))
         .where(Message.conversation_id == conv.id)
         .order_by(Message.created_at.asc())
     ).scalars().all()

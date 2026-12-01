@@ -10,13 +10,25 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from config import settings
-from generation.context import RAG_SYSTEM_INSTRUCTION, build_rag_context
+from generation.citations import (
+    CITATION_RESPONSE_SCHEMA,
+    CITATION_SYSTEM_INSTRUCTION,
+    VerifiedCitation,
+    parse_and_verify_citations,
+)
+from generation.context import build_rag_context
 from generation.llm_client import generate_text
 from generation.query_rewriter import rewrite_follow_up_query
 from ingestion.embeddings import embed_query
-from models import Conversation, Document, Message
+from models import Citation, Conversation, Document, Message
 from retrieval.pipeline import advanced_search
-from schemas import ChatRequest, ChatResponse, EvidenceChunk, MessageResponse
+from schemas import (
+    ChatRequest,
+    ChatResponse,
+    CitationResponse,
+    EvidenceChunk,
+    MessageResponse,
+)
 
 INSUFFICIENT_EVIDENCE_REPLY = (
     "I could not find relevant information in the uploaded workspace "
@@ -84,6 +96,7 @@ def run_chat_turn(
         insufficient_evidence = True
         answer_text = INSUFFICIENT_EVIDENCE_REPLY
         evidence_items: list[EvidenceChunk] = []
+        verified_citations: list[VerifiedCitation] = []
     else:
         doc_ids = list({r.document_id for r in search_resp.results})
         doc_rows = db.execute(
@@ -108,12 +121,21 @@ def run_chat_turn(
             f"Retrieved evidence:\n{context_str}\n\n"
             f"User question: {request.question}"
         )
-        answer_text = generate_text(
+        raw_output = generate_text(
             prompt,
-            system_instruction=RAG_SYSTEM_INSTRUCTION,
+            system_instruction=CITATION_SYSTEM_INSTRUCTION,
             model=settings.gemini_generation_model,
+            response_mime_type="application/json",
+            response_schema=CITATION_RESPONSE_SCHEMA,
         )
-        insufficient_evidence = False
+        structured = parse_and_verify_citations(
+            raw_text=raw_output,
+            retrieved_chunks=search_resp.results,
+            document_titles=doc_titles,
+        )
+        answer_text = structured.answer
+        insufficient_evidence = structured.insufficient_evidence
+        verified_citations = structured.citations
         evidence_items = [
             EvidenceChunk(
                 chunk_id=r.chunk_id,
@@ -146,6 +168,21 @@ def run_chat_turn(
     )
     db.add(user_msg)
     db.add(assistant_msg)
+    db.flush()
+
+    for cit in verified_citations:
+        db.add(
+            Citation(
+                message_id=assistant_msg.id,
+                document_id=cit.document_id,
+                chunk_id=cit.chunk_id,
+                evidence_index=cit.evidence_index,
+                document_title=cit.document_title,
+                page_number=cit.page_number,
+                quote=cit.quote,
+            )
+        )
+
     if conversation.title == "New Conversation":
         conversation.title = _auto_title(request.question)
     conversation.updated_at = datetime.now(timezone.utc)
@@ -153,6 +190,9 @@ def run_chat_turn(
     db.refresh(user_msg)
     db.refresh(assistant_msg)
 
+    citation_responses = [
+        CitationResponse.model_validate(c) for c in assistant_msg.citations
+    ]
     return ChatResponse(
         conversation_id=conversation.id,
         user_message=MessageResponse.model_validate(user_msg),
@@ -161,4 +201,5 @@ def run_chat_turn(
         query_rewritten=query_rewritten,
         insufficient_evidence=insufficient_evidence,
         evidence=evidence_items,
+        citations=citation_responses,
     )
