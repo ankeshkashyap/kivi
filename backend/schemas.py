@@ -243,6 +243,35 @@ class AnalyticalResult(BaseModel):
     chart: Optional[ChartSpec] = None
 
 
+class CsvQueryRequest(BaseModel):
+    """Natural-language analytical question over a CSV dataset."""
+
+    question: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("question")
+    @classmethod
+    def reject_blank_question(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Question must not be blank.")
+        return cleaned
+
+
+class CsvQueryResponse(BaseModel):
+    """Validated analytical plan, computed DuckDB results, chart, and explanation."""
+
+    dataset_id: uuid.UUID
+    question: str
+    plan: AnalyticalPlan
+    columns: list[str]
+    rows: list[dict[str, Any]]
+    row_count: int
+    summary_metrics: dict[str, Any]
+    chart: Optional[ChartSpec] = None
+    explanation: str
+    explanation_degraded: bool
+
+
 # ---------------------------------------------------------------------------
 # Search schemas (Day 5, Subgoal 3 & Day 6, Subgoal 2)
 # ---------------------------------------------------------------------------
@@ -496,6 +525,35 @@ class AnalyticalResult(BaseModel):
     chart: Optional[ChartSpec] = None
 
 
+class CsvQueryRequest(BaseModel):
+    """Natural-language analytical question over a CSV dataset."""
+
+    question: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("question")
+    @classmethod
+    def reject_blank_question(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Question must not be blank.")
+        return cleaned
+
+
+class CsvQueryResponse(BaseModel):
+    """Validated analytical plan, computed DuckDB results, chart, and explanation."""
+
+    dataset_id: uuid.UUID
+    question: str
+    plan: AnalyticalPlan
+    columns: list[str]
+    rows: list[dict[str, Any]]
+    row_count: int
+    summary_metrics: dict[str, Any]
+    chart: Optional[ChartSpec] = None
+    explanation: str
+    explanation_degraded: bool
+
+
 class MessageResponse(BaseModel):
     """Single message turn within a conversation."""
 
@@ -692,3 +750,32 @@ class AnalyticalResult(BaseModel):
     row_count: int
     summary_metrics: dict[str, Any] = Field(default_factory=dict)
     chart: Optional[ChartSpec] = None
+
+
+class CsvQueryRequest(BaseModel):
+    """Natural-language analytical question over a CSV dataset."""
+
+    question: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("question")
+    @classmethod
+    def reject_blank_question(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Question must not be blank.")
+        return cleaned
+
+
+class CsvQueryResponse(BaseModel):
+    """Validated analytical plan, computed DuckDB results, chart, and explanation."""
+
+    dataset_id: uuid.UUID
+    question: str
+    plan: AnalyticalPlan
+    columns: list[str]
+    rows: list[dict[str, Any]]
+    row_count: int
+    summary_metrics: dict[str, Any]
+    chart: Optional[ChartSpec] = None
+    explanation: str
+    explanation_degraded: bool

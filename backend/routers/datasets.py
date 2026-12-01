@@ -9,13 +9,21 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from analytics.engine import AnalyticalValidationError
+from analytics.planner import AnalyticalPlanParseError, query_csv_dataset
 from analytics.schema_inspector import CsvValidationError, inspect_csv_bytes
 from config import settings
 from database import get_db
+from generation.llm_client import (
+    LLMConfigurationError,
+    LLMError,
+    LLMRateLimitError,
+    LLMUnavailableError,
+)
 from models import CsvDataset, User
 from routers.auth import get_current_user
 from routers.documents import _get_owned_workspace, _sanitize_filename
-from schemas import CsvDatasetResponse
+from schemas import CsvDatasetResponse, CsvQueryRequest, CsvQueryResponse
 
 router = APIRouter(
     prefix="/workspaces/{workspace_id}/datasets",
@@ -149,3 +157,32 @@ def delete_csv_dataset(
     db.delete(dataset)
     db.commit()
     storage_path.unlink(missing_ok=True)
+
+
+@router.post("/{dataset_id}/query", response_model=CsvQueryResponse)
+def query_dataset(
+    workspace_id: uuid.UUID,
+    dataset_id: uuid.UUID,
+    payload: CsvQueryRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> CsvQueryResponse:
+    """Run a natural-language analytical query over an owned CSV dataset."""
+    dataset = _get_owned_dataset(workspace_id, dataset_id, db, current_user)
+    try:
+        return query_csv_dataset(dataset=dataset, question=payload.question)
+    except (AnalyticalPlanParseError, AnalyticalValidationError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+    except LLMRateLimitError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(exc),
+        ) from exc
+    except (LLMConfigurationError, LLMUnavailableError, LLMError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc

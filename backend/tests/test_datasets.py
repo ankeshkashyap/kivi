@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import io
+import json
 import uuid
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi import status
@@ -13,6 +15,7 @@ from sqlalchemy import select, text
 
 from config import settings
 from conftest import TestingSessionLocal
+from generation.llm_client import LLMRateLimitError, LLMUnavailableError
 from main import app
 from models import CsvDataset, Workspace
 
@@ -188,3 +191,147 @@ def test_csv_dataset_isolation_401_404_and_workspace_cascade():
     finally:
         db.execute(text("PRAGMA foreign_keys=OFF"))
         db.close()
+
+
+def test_csv_query_end_to_end_computes_real_duckdb_and_chart():
+    """POST /datasets/{id}/query plans, executes real DuckDB, and explains results."""
+    token = _make_user("alice@example.com")
+    ws_id = _make_workspace(token)
+    csv_data = (
+        b"region,revenue\n"
+        b"US,120\n"
+        b"US,80\n"
+        b"EU,50\n"
+    )
+    ds_id = _upload_csv(token, ws_id, "sales.csv", csv_data).json()["id"]
+
+    plan_json = json.dumps(
+        {
+            "operation": "groupby_aggregate",
+            "group_by": ["region"],
+            "aggregations": [
+                {"column": "revenue", "function": "sum", "alias": "total_revenue"}
+            ],
+            "sort_by": "total_revenue",
+            "sort_order": "desc",
+        }
+    )
+
+    with patch(
+        "analytics.planner.generate_text",
+        side_effect=[plan_json, "US led with 200 total revenue, followed by EU at 50."],
+    ):
+        resp = client.post(
+            f"/workspaces/{ws_id}/datasets/{ds_id}/query",
+            json={"question": "Total revenue by region"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+    assert resp.status_code == status.HTTP_200_OK, resp.text
+    data = resp.json()
+    assert data["dataset_id"] == ds_id
+    assert data["explanation_degraded"] is False
+    assert data["explanation"] == "US led with 200 total revenue, followed by EU at 50."
+    assert data["rows"] == [
+        {"region": "US", "total_revenue": 200},
+        {"region": "EU", "total_revenue": 50},
+    ]
+    assert data["chart"]["chart_type"] == "bar"
+    assert data["chart"]["x_key"] == "region"
+
+
+def test_csv_query_invalid_llm_plan_returns_422():
+    """Invalid LLM plan referencing unknown column is rejected with 422."""
+    token = _make_user("alice@example.com")
+    ws_id = _make_workspace(token)
+    ds_id = _upload_csv(token, ws_id, "sales.csv", b"region,revenue\nUS,10\n").json()["id"]
+
+    bad_plan = json.dumps(
+        {
+            "operation": "groupby_aggregate",
+            "group_by": ["nonexistent_col"],
+            "aggregations": [{"column": "revenue", "function": "sum"}],
+        }
+    )
+    with patch("analytics.planner.generate_text", return_value=bad_plan):
+        resp = client.post(
+            f"/workspaces/{ws_id}/datasets/{ds_id}/query",
+            json={"question": "Group by unknown"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+    assert resp.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+def test_csv_query_rate_limit_planning_and_degraded_explanation():
+    """429 during planning -> 429; 429/503 during explanation -> 200 degraded."""
+    token = _make_user("alice@example.com")
+    ws_id = _make_workspace(token)
+    ds_id = _upload_csv(token, ws_id, "sales.csv", b"region,revenue\nUS,10\n").json()["id"]
+
+    with patch(
+        "analytics.planner.generate_text",
+        side_effect=LLMRateLimitError("429"),
+    ):
+        r429 = client.post(
+            f"/workspaces/{ws_id}/datasets/{ds_id}/query",
+            json={"question": "Summary?"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+    assert r429.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+
+    plan_json = json.dumps({"operation": "summary"})
+    for err in [LLMRateLimitError("429"), LLMUnavailableError("503")]:
+        with patch(
+            "analytics.planner.generate_text",
+            side_effect=[plan_json, err],
+        ):
+            ok = client.post(
+                f"/workspaces/{ws_id}/datasets/{ds_id}/query",
+                json={"question": "Summary?"},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        assert ok.status_code == status.HTTP_200_OK
+        body = ok.json()
+        assert body["explanation_degraded"] is True
+        assert body["summary_metrics"]["total_rows"] == 1
+        assert "summary" in body["explanation"]
+
+
+def test_csv_query_validation_and_isolation_401_404_422():
+    """Enforces 422 blank question, 401 unauth, and 404 cross-user isolation."""
+    alice = _make_user("alice@example.com")
+    bob = _make_user("bob@example.com")
+    ws_alice = _make_workspace(alice)
+    ds_id = _upload_csv(alice, ws_alice, "sales.csv", b"region,revenue\nUS,10\n").json()["id"]
+
+    assert (
+        client.post(
+            f"/workspaces/{ws_alice}/datasets/{ds_id}/query",
+            json={"question": "   "},
+            headers={"Authorization": f"Bearer {alice}"},
+        ).status_code
+        == status.HTTP_422_UNPROCESSABLE_CONTENT
+    )
+    assert (
+        client.post(
+            f"/workspaces/{ws_alice}/datasets/{ds_id}/query",
+            json={"question": "Total?"},
+        ).status_code
+        == status.HTTP_401_UNAUTHORIZED
+    )
+    assert (
+        client.post(
+            f"/workspaces/{ws_alice}/datasets/{ds_id}/query",
+            json={"question": "Total?"},
+            headers={"Authorization": f"Bearer {bob}"},
+        ).status_code
+        == status.HTTP_404_NOT_FOUND
+    )
+    assert (
+        client.post(
+            f"/workspaces/{ws_alice}/datasets/{uuid.uuid4()}/query",
+            json={"question": "Total?"},
+            headers={"Authorization": f"Bearer {alice}"},
+        ).status_code
+        == status.HTTP_404_NOT_FOUND
+    )
