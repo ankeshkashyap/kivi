@@ -208,3 +208,27 @@ class HybridSearchResponse(BaseModel):
 
     query: str
     results: list[HybridSearchResult]
+
+
+class AdvancedSearchRequest(SearchRequest):
+    """Advanced retrieval request with optional query expansion and reranking."""
+
+    use_reranker: bool = True
+    use_query_expansion: bool = False
+
+
+class AdvancedSearchResult(HybridSearchResult):
+    """Single result with both RRF and optional cross-encoder rerank provenance."""
+
+    rrf_score: float
+    rerank_score: Optional[float] = None
+
+
+class AdvancedSearchResponse(BaseModel):
+    """Advanced search response with per-stage execution metadata."""
+
+    query: str
+    queries_used: list[str]
+    expanded: bool
+    reranked: bool
+    results: list[AdvancedSearchResult]

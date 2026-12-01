@@ -12,10 +12,13 @@ from database import get_db
 from ingestion.embeddings import EmbeddingError, embed_query
 from models import User
 from retrieval.fusion import reciprocal_rank_fusion
+from retrieval.pipeline import advanced_search as run_advanced_search
 from retrieval.search import lexical_search_chunks, vector_search_chunks
 from routers.auth import get_current_user
 from routers.documents import _get_owned_workspace
 from schemas import (
+    AdvancedSearchRequest,
+    AdvancedSearchResponse,
     HybridSearchRequest,
     HybridSearchResponse,
     LexicalSearchRequest,
@@ -115,3 +118,31 @@ def hybrid_search(
         top_k=payload.top_k,
     )
     return HybridSearchResponse(query=payload.query, results=results)
+
+
+@router.post("/advanced", response_model=AdvancedSearchResponse)
+def advanced_search(
+    workspace_id: uuid.UUID,
+    payload: AdvancedSearchRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> AdvancedSearchResponse:
+    """Run multi-query hybrid RRF retrieval with optional local CPU reranking."""
+    _get_owned_workspace(workspace_id, db, current_user)
+
+    try:
+        return run_advanced_search(
+            db=db,
+            workspace_id=workspace_id,
+            query=payload.query,
+            top_k=payload.top_k,
+            document_id=payload.document_id,
+            use_reranker=payload.use_reranker,
+            use_query_expansion=payload.use_query_expansion,
+            embed_fn=embed_query,
+        )
+    except EmbeddingError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
