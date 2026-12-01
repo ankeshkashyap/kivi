@@ -37,6 +37,8 @@ def generate_text(
     model: str | None = None,
     temperature: float = 0.2,
     max_output_tokens: int = 1024,
+    response_mime_type: str | None = None,
+    response_schema: dict[str, Any] | None = None,
 ) -> str:
     """Call Gemini generateContent REST endpoint and return generated text."""
     api_key = settings.gemini_api_key.strip()
@@ -52,12 +54,18 @@ def generate_text(
         raise LLMConfigurationError("Gemini generation model must not be empty.")
 
     url = f"{_GEMINI_BASE_URL}/{target_model}:generateContent"
+    gen_config: dict[str, Any] = {
+        "temperature": temperature,
+        "maxOutputTokens": max_output_tokens,
+    }
+    if response_mime_type:
+        gen_config["responseMimeType"] = response_mime_type
+    if response_schema is not None:
+        gen_config["responseSchema"] = response_schema
+
     payload: dict[str, Any] = {
         "contents": [{"parts": [{"text": cleaned_prompt}]}],
-        "generationConfig": {
-            "temperature": temperature,
-            "maxOutputTokens": max_output_tokens,
-        },
+        "generationConfig": gen_config,
     }
     if system_instruction and system_instruction.strip():
         payload["system_instruction"] = {
