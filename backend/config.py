@@ -43,8 +43,16 @@ class Settings:
         )
         self.embedding_dim: int = int(os.getenv("EMBEDDING_DIM", "384"))
         self.embedding_batch_size: int = int(os.getenv("EMBEDDING_BATCH_SIZE", "32"))
+
+        # Hybrid retrieval
+        self.rrf_k: int = int(os.getenv("RRF_K", "60"))
+        self.hybrid_candidate_limit: int = int(
+            os.getenv("HYBRID_CANDIDATE_LIMIT", "20")
+        )
+
         self.validate_chunk_config()
         self.validate_embedding_config()
+        self.validate_retrieval_config()
 
     def validate_chunk_config(self) -> None:
         """Ensure chunking parameters are positive and overlap < size."""
@@ -62,6 +70,13 @@ class Settings:
         if not self.embedding_model_name.strip():
             raise ValueError("EMBEDDING_MODEL_NAME must not be empty.")
 
+    def validate_retrieval_config(self) -> None:
+        """Ensure hybrid retrieval parameters are strictly positive."""
+        if self.rrf_k <= 0 or self.hybrid_candidate_limit <= 0:
+            raise ValueError(
+                "RRF_K and HYBRID_CANDIDATE_LIMIT must both be > 0."
+            )
+
     def validate(self) -> None:
         """Fail fast if required configuration is missing."""
         missing = []
@@ -75,6 +90,7 @@ class Settings:
             )
         self.validate_chunk_config()
         self.validate_embedding_config()
+        self.validate_retrieval_config()
 
 
 settings = Settings()

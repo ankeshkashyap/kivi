@@ -720,3 +720,38 @@ def test_settings_rejects_invalid_embedding_config(
     monkeypatch.setenv("EMBEDDING_BATCH_SIZE", batch_size)
     with pytest.raises(ValueError):
         Settings()
+
+
+# ---------------------------------------------------------------------------
+# Retrieval config validation (Day 6, Subgoal 1)
+# ---------------------------------------------------------------------------
+
+
+def test_settings_retrieval_defaults(monkeypatch: pytest.MonkeyPatch):
+    """Settings defaults RRF_K=60 and HYBRID_CANDIDATE_LIMIT=20 when unset."""
+    monkeypatch.delenv("RRF_K", raising=False)
+    monkeypatch.delenv("HYBRID_CANDIDATE_LIMIT", raising=False)
+    cfg = Settings()
+    assert cfg.rrf_k == 60
+    assert cfg.hybrid_candidate_limit == 20
+
+
+@pytest.mark.parametrize(
+    ("rrf_k", "hybrid_candidate_limit"),
+    [
+        ("0", "20"),
+        ("-60", "20"),
+        ("60", "0"),
+        ("60", "-5"),
+    ],
+)
+def test_settings_rejects_invalid_retrieval_config(
+    monkeypatch: pytest.MonkeyPatch,
+    rrf_k: str,
+    hybrid_candidate_limit: str,
+):
+    """Settings rejects RRF_K <= 0 or HYBRID_CANDIDATE_LIMIT <= 0."""
+    monkeypatch.setenv("RRF_K", rrf_k)
+    monkeypatch.setenv("HYBRID_CANDIDATE_LIMIT", hybrid_candidate_limit)
+    with pytest.raises(ValueError):
+        Settings()
