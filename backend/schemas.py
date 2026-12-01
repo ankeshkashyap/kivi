@@ -232,3 +232,56 @@ class AdvancedSearchResponse(BaseModel):
     expanded: bool
     reranked: bool
     results: list[AdvancedSearchResult]
+
+
+# ---------------------------------------------------------------------------
+# Conversation & Message schemas (Day 8, Subgoal 1)
+# ---------------------------------------------------------------------------
+
+
+class ConversationCreate(BaseModel):
+    """Request to create a workspace-scoped conversation."""
+
+    title: str = Field(default="New Conversation", max_length=255)
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def normalize_title(cls, value: object) -> str:
+        if value is None:
+            return "New Conversation"
+        if isinstance(value, str):
+            cleaned = value.strip()
+            return cleaned if cleaned else "New Conversation"
+        raise ValueError("title must be a string")
+
+
+class ConversationResponse(BaseModel):
+    """Conversation metadata response."""
+
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    user_id: uuid.UUID
+    title: str
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class MessageResponse(BaseModel):
+    """Single message turn within a conversation."""
+
+    id: uuid.UUID
+    conversation_id: uuid.UUID
+    role: str
+    content: str
+    standalone_query: Optional[str] = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class ConversationDetailResponse(ConversationResponse):
+    """Conversation metadata paired with ordered messages."""
+
+    messages: list[MessageResponse]
