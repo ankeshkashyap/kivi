@@ -233,13 +233,14 @@ def test_lexical_search_postgresql_branch_uses_parameterized_fts():
         db=mock_db,
         workspace_id=ws_id,
         query='CNN "ReLU" & pooling?',
-        top_k=5,
+        top_k=1,
         document_id=doc_id,
     )
 
     assert len(results) == 1
     assert results[0].chunk_id == chunk_id
     assert results[0].score == 0.75
+    assert mock_db.execute.call_count == 1
 
     stmt, params = mock_db.execute.call_args[0]
     sql_text = str(stmt)
@@ -250,6 +251,115 @@ def test_lexical_search_postgresql_branch_uses_parameterized_fts():
     assert params == {
         "workspace_id": ws_id,
         "query": 'CNN "ReLU" & pooling?',
-        "top_k": 5,
+        "limit": 1,
         "document_id": doc_id,
+    }
+
+
+def test_lexical_search_postgresql_skips_relaxed_when_strict_fills_top_k():
+    """Relaxed OR fallback is not executed when strict AND returns >= top_k rows."""
+    ws_id = uuid.uuid4()
+    doc_id = uuid.uuid4()
+    c1, c2 = uuid.uuid4(), uuid.uuid4()
+
+    mock_db = MagicMock()
+    mock_db.bind.dialect.name = "postgresql"
+    mock_db.execute.return_value.mappings.return_value.all.return_value = [
+        {
+            "id": c1,
+            "document_id": doc_id,
+            "chunk_index": 0,
+            "page_number": 1,
+            "section_heading": "A",
+            "content": "Strict match 1",
+            "score": 0.9,
+        },
+        {
+            "id": c2,
+            "document_id": doc_id,
+            "chunk_index": 1,
+            "page_number": 1,
+            "section_heading": "B",
+            "content": "Strict match 2",
+            "score": 0.8,
+        },
+    ]
+
+    results = lexical_search_chunks(
+        db=mock_db,
+        workspace_id=ws_id,
+        query="CNN ReLU",
+        top_k=2,
+    )
+
+    assert [r.chunk_id for r in results] == [c1, c2]
+    assert mock_db.execute.call_count == 1
+
+
+def test_lexical_search_postgresql_relaxed_fallback_fills_remaining_slots():
+    """When strict AND returns < top_k, relaxed OR fills remaining slots without duplicates."""
+    ws_id = uuid.uuid4()
+    doc_id = uuid.uuid4()
+    c_strict = uuid.uuid4()
+    c_rel1 = uuid.uuid4()
+    c_rel2 = uuid.uuid4()
+
+    strict_res = MagicMock()
+    strict_res.mappings.return_value.all.return_value = [
+        {
+            "id": c_strict,
+            "document_id": doc_id,
+            "chunk_index": 2,
+            "page_number": 1,
+            "section_heading": "Strict",
+            "content": "CNN and ReLU together",
+            "score": 0.5,
+        }
+    ]
+    relaxed_res = MagicMock()
+    relaxed_res.mappings.return_value.all.return_value = [
+        {
+            "id": c_rel1,
+            "document_id": doc_id,
+            "chunk_index": 0,
+            "page_number": 1,
+            "section_heading": "Relaxed 1",
+            "content": "CNN only",
+            "score": 0.9,
+        },
+        {
+            "id": c_rel2,
+            "document_id": doc_id,
+            "chunk_index": 1,
+            "page_number": 2,
+            "section_heading": "Relaxed 2",
+            "content": "ReLU only",
+            "score": 0.7,
+        },
+    ]
+
+    mock_db = MagicMock()
+    mock_db.bind.dialect.name = "postgresql"
+    mock_db.execute.side_effect = [strict_res, relaxed_res]
+
+    results = lexical_search_chunks(
+        db=mock_db,
+        workspace_id=ws_id,
+        query="CNN ReLU",
+        top_k=3,
+    )
+
+    assert mock_db.execute.call_count == 2
+    # Strict match stays ahead of relaxed matches even if relaxed ts_rank_cd is higher
+    assert [r.chunk_id for r in results] == [c_strict, c_rel1, c_rel2]
+
+    relaxed_stmt, relaxed_params = mock_db.execute.call_args_list[1][0]
+    relaxed_sql = str(relaxed_stmt)
+    assert "replace(plainto_tsquery('english', :query)::text, ' & ', ' | ')::tsquery" in relaxed_sql
+    assert "NOT (id = ANY(:exclude_ids))" in relaxed_sql
+    assert relaxed_params == {
+        "workspace_id": ws_id,
+        "query": "CNN ReLU",
+        "limit": 2,
+        "exclude_ids": [c_strict],
     }

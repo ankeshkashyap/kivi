@@ -78,6 +78,59 @@ def vector_search_chunks(
     return [_to_result(chunk, score) for chunk, score in scored[:top_k]]
 
 
+def _run_pg_fts_query(
+    db: Session,
+    workspace_id: uuid.UUID,
+    query: str,
+    tsquery_expr: str,
+    limit: int,
+    document_id: uuid.UUID | None = None,
+    exclude_ids: list[uuid.UUID] | None = None,
+) -> list[SearchResult]:
+    """Execute a parameterized PostgreSQL FTS query with the given tsquery expression."""
+    sql = f"""
+        SELECT
+            id,
+            document_id,
+            chunk_index,
+            page_number,
+            section_heading,
+            content,
+            ts_rank_cd(search_vector, {tsquery_expr}) AS score
+        FROM document_chunks
+        WHERE workspace_id = :workspace_id
+          AND search_vector @@ {tsquery_expr}
+    """
+    params: dict[str, object] = {
+        "workspace_id": workspace_id,
+        "query": query,
+        "limit": limit,
+    }
+    if document_id is not None:
+        sql += "  AND document_id = :document_id\n"
+        params["document_id"] = document_id
+    if exclude_ids:
+        sql += "  AND NOT (id = ANY(:exclude_ids))\n"
+        params["exclude_ids"] = exclude_ids
+    sql += """
+        ORDER BY score DESC, chunk_index ASC
+        LIMIT :limit
+    """
+    rows = db.execute(text(sql), params).mappings().all()
+    return [
+        SearchResult(
+            chunk_id=row["id"],
+            document_id=row["document_id"],
+            chunk_index=row["chunk_index"],
+            page_number=row["page_number"],
+            section_heading=row["section_heading"],
+            content=row["content"],
+            score=round(float(row["score"]), 6),
+        )
+        for row in rows
+    ]
+
+
 def lexical_search_chunks(
     db: Session,
     workspace_id: uuid.UUID,
@@ -88,44 +141,27 @@ def lexical_search_chunks(
     """Return top-k chunks ranked by PostgreSQL FTS (or SQLite lexical fallback)."""
     dialect_name = db.bind.dialect.name if db.bind is not None else ""
     if dialect_name == "postgresql":
-        sql = """
-            SELECT
-                id,
-                document_id,
-                chunk_index,
-                page_number,
-                section_heading,
-                content,
-                ts_rank_cd(search_vector, websearch_to_tsquery('english', :query)) AS score
-            FROM document_chunks
-            WHERE workspace_id = :workspace_id
-              AND search_vector @@ websearch_to_tsquery('english', :query)
-        """
-        params: dict[str, object] = {
-            "workspace_id": workspace_id,
-            "query": query,
-            "top_k": top_k,
-        }
-        if document_id is not None:
-            sql += "  AND document_id = :document_id\n"
-            params["document_id"] = document_id
-        sql += """
-            ORDER BY score DESC, chunk_index ASC
-            LIMIT :top_k
-        """
-        rows = db.execute(text(sql), params).mappings().all()
-        return [
-            SearchResult(
-                chunk_id=row["id"],
-                document_id=row["document_id"],
-                chunk_index=row["chunk_index"],
-                page_number=row["page_number"],
-                section_heading=row["section_heading"],
-                content=row["content"],
-                score=round(float(row["score"]), 6),
-            )
-            for row in rows
-        ]
+        strict_results = _run_pg_fts_query(
+            db=db,
+            workspace_id=workspace_id,
+            query=query,
+            tsquery_expr="websearch_to_tsquery('english', :query)",
+            limit=top_k,
+            document_id=document_id,
+        )
+        if len(strict_results) >= top_k:
+            return strict_results[:top_k]
+
+        relaxed_results = _run_pg_fts_query(
+            db=db,
+            workspace_id=workspace_id,
+            query=query,
+            tsquery_expr="replace(plainto_tsquery('english', :query)::text, ' & ', ' | ')::tsquery",
+            limit=top_k - len(strict_results),
+            document_id=document_id,
+            exclude_ids=[r.chunk_id for r in strict_results] or None,
+        )
+        return strict_results + relaxed_results
 
     # SQLite fallback for offline unit tests (no tsvector/GIN)
     query_tokens = list(dict.fromkeys(_TOKEN_RE.findall(query.lower())))
