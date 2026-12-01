@@ -169,6 +169,81 @@ class CsvDatasetResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Sandboxed Analytical Engine schemas (Day 11, Subgoal 2)
+# ---------------------------------------------------------------------------
+
+
+class AnalyticalFilter(BaseModel):
+    """Schema-validated row filter predicate."""
+
+    column: str = Field(min_length=1)
+    operator: Literal["==", "!=", ">", ">=", "<", "<=", "in", "contains"]
+    value: Any
+
+
+class AnalyticalAggregation(BaseModel):
+    """Schema-validated aggregation specification."""
+
+    column: str = Field(min_length=1)
+    function: Literal["sum", "mean", "min", "max", "count", "median"]
+    alias: Optional[str] = None
+
+
+class AnalyticalPlan(BaseModel):
+    """Strict typed analytical execution plan (never raw SQL or Python)."""
+
+    operation: Literal[
+        "summary",
+        "aggregate",
+        "groupby_aggregate",
+        "trend",
+        "missing_values",
+        "anomalies",
+    ]
+    target_column: Optional[str] = None
+    group_by: list[str] = Field(default_factory=list)
+    aggregations: list[AnalyticalAggregation] = Field(default_factory=list)
+    filters: list[AnalyticalFilter] = Field(default_factory=list)
+    sort_by: Optional[str] = None
+    sort_order: Literal["asc", "desc"] = "desc"
+    limit: int = Field(default=50, ge=1, le=200)
+    chart_type: Optional[Literal["bar", "line", "pie", "table"]] = None
+
+    @field_validator("group_by", mode="before")
+    @classmethod
+    def normalize_group_by(cls, value: object) -> list[str]:
+        if value is None:
+            return []
+        if isinstance(value, str):
+            cleaned = value.strip()
+            return [cleaned] if cleaned else []
+        if isinstance(value, list):
+            return [str(v).strip() for v in value if str(v).strip()]
+        raise ValueError("group_by must be a list of column names or a string")
+
+
+class ChartSpec(BaseModel):
+    """Frontend-ready chart specification derived from analytical output."""
+
+    chart_type: Literal["bar", "line", "pie", "table"]
+    title: str
+    x_key: str
+    y_keys: list[str]
+    data: list[dict[str, Any]]
+
+
+class AnalyticalResult(BaseModel):
+    """Deterministic analytical computation output with optional chart spec."""
+
+    operation: str
+    columns: list[str]
+    rows: list[dict[str, Any]]
+    row_count: int
+    summary_metrics: dict[str, Any] = Field(default_factory=dict)
+    chart: Optional[ChartSpec] = None
+
+
+# ---------------------------------------------------------------------------
 # Search schemas (Day 5, Subgoal 3 & Day 6, Subgoal 2)
 # ---------------------------------------------------------------------------
 
@@ -346,6 +421,81 @@ class CsvDatasetResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+# ---------------------------------------------------------------------------
+# Sandboxed Analytical Engine schemas (Day 11, Subgoal 2)
+# ---------------------------------------------------------------------------
+
+
+class AnalyticalFilter(BaseModel):
+    """Schema-validated row filter predicate."""
+
+    column: str = Field(min_length=1)
+    operator: Literal["==", "!=", ">", ">=", "<", "<=", "in", "contains"]
+    value: Any
+
+
+class AnalyticalAggregation(BaseModel):
+    """Schema-validated aggregation specification."""
+
+    column: str = Field(min_length=1)
+    function: Literal["sum", "mean", "min", "max", "count", "median"]
+    alias: Optional[str] = None
+
+
+class AnalyticalPlan(BaseModel):
+    """Strict typed analytical execution plan (never raw SQL or Python)."""
+
+    operation: Literal[
+        "summary",
+        "aggregate",
+        "groupby_aggregate",
+        "trend",
+        "missing_values",
+        "anomalies",
+    ]
+    target_column: Optional[str] = None
+    group_by: list[str] = Field(default_factory=list)
+    aggregations: list[AnalyticalAggregation] = Field(default_factory=list)
+    filters: list[AnalyticalFilter] = Field(default_factory=list)
+    sort_by: Optional[str] = None
+    sort_order: Literal["asc", "desc"] = "desc"
+    limit: int = Field(default=50, ge=1, le=200)
+    chart_type: Optional[Literal["bar", "line", "pie", "table"]] = None
+
+    @field_validator("group_by", mode="before")
+    @classmethod
+    def normalize_group_by(cls, value: object) -> list[str]:
+        if value is None:
+            return []
+        if isinstance(value, str):
+            cleaned = value.strip()
+            return [cleaned] if cleaned else []
+        if isinstance(value, list):
+            return [str(v).strip() for v in value if str(v).strip()]
+        raise ValueError("group_by must be a list of column names or a string")
+
+
+class ChartSpec(BaseModel):
+    """Frontend-ready chart specification derived from analytical output."""
+
+    chart_type: Literal["bar", "line", "pie", "table"]
+    title: str
+    x_key: str
+    y_keys: list[str]
+    data: list[dict[str, Any]]
+
+
+class AnalyticalResult(BaseModel):
+    """Deterministic analytical computation output with optional chart spec."""
+
+    operation: str
+    columns: list[str]
+    rows: list[dict[str, Any]]
+    row_count: int
+    summary_metrics: dict[str, Any] = Field(default_factory=dict)
+    chart: Optional[ChartSpec] = None
+
+
 class MessageResponse(BaseModel):
     """Single message turn within a conversation."""
 
@@ -467,3 +617,78 @@ class CsvDatasetResponse(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+# ---------------------------------------------------------------------------
+# Sandboxed Analytical Engine schemas (Day 11, Subgoal 2)
+# ---------------------------------------------------------------------------
+
+
+class AnalyticalFilter(BaseModel):
+    """Schema-validated row filter predicate."""
+
+    column: str = Field(min_length=1)
+    operator: Literal["==", "!=", ">", ">=", "<", "<=", "in", "contains"]
+    value: Any
+
+
+class AnalyticalAggregation(BaseModel):
+    """Schema-validated aggregation specification."""
+
+    column: str = Field(min_length=1)
+    function: Literal["sum", "mean", "min", "max", "count", "median"]
+    alias: Optional[str] = None
+
+
+class AnalyticalPlan(BaseModel):
+    """Strict typed analytical execution plan (never raw SQL or Python)."""
+
+    operation: Literal[
+        "summary",
+        "aggregate",
+        "groupby_aggregate",
+        "trend",
+        "missing_values",
+        "anomalies",
+    ]
+    target_column: Optional[str] = None
+    group_by: list[str] = Field(default_factory=list)
+    aggregations: list[AnalyticalAggregation] = Field(default_factory=list)
+    filters: list[AnalyticalFilter] = Field(default_factory=list)
+    sort_by: Optional[str] = None
+    sort_order: Literal["asc", "desc"] = "desc"
+    limit: int = Field(default=50, ge=1, le=200)
+    chart_type: Optional[Literal["bar", "line", "pie", "table"]] = None
+
+    @field_validator("group_by", mode="before")
+    @classmethod
+    def normalize_group_by(cls, value: object) -> list[str]:
+        if value is None:
+            return []
+        if isinstance(value, str):
+            cleaned = value.strip()
+            return [cleaned] if cleaned else []
+        if isinstance(value, list):
+            return [str(v).strip() for v in value if str(v).strip()]
+        raise ValueError("group_by must be a list of column names or a string")
+
+
+class ChartSpec(BaseModel):
+    """Frontend-ready chart specification derived from analytical output."""
+
+    chart_type: Literal["bar", "line", "pie", "table"]
+    title: str
+    x_key: str
+    y_keys: list[str]
+    data: list[dict[str, Any]]
+
+
+class AnalyticalResult(BaseModel):
+    """Deterministic analytical computation output with optional chart spec."""
+
+    operation: str
+    columns: list[str]
+    rows: list[dict[str, Any]]
+    row_count: int
+    summary_metrics: dict[str, Any] = Field(default_factory=dict)
+    chart: Optional[ChartSpec] = None
