@@ -285,3 +285,52 @@ class ConversationDetailResponse(ConversationResponse):
     """Conversation metadata paired with ordered messages."""
 
     messages: list[MessageResponse]
+
+
+# ---------------------------------------------------------------------------
+# Grounded Chat schemas (Day 8, Subgoal 3)
+# ---------------------------------------------------------------------------
+
+
+class ChatRequest(BaseModel):
+    """Request to run a grounded RAG turn inside a conversation."""
+
+    question: str = Field(min_length=1)
+    top_k: Optional[int] = Field(default=None, ge=1, le=50)
+    document_id: Optional[uuid.UUID] = None
+    use_reranker: bool = True
+    use_query_expansion: bool = False
+
+    @field_validator("question")
+    @classmethod
+    def reject_blank_question(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Question must not be blank.")
+        return cleaned
+
+
+class EvidenceChunk(BaseModel):
+    """Retrieved workspace chunk returned alongside a grounded chat reply."""
+
+    chunk_id: uuid.UUID
+    document_id: uuid.UUID
+    document_title: str
+    chunk_index: int
+    page_number: Optional[int] = None
+    section_heading: Optional[str] = None
+    content: str
+    score: float
+    sources: list[str]
+
+
+class ChatResponse(BaseModel):
+    """Grounded chat turn response with persisted messages and evidence."""
+
+    conversation_id: uuid.UUID
+    user_message: MessageResponse
+    assistant_message: MessageResponse
+    standalone_query: str
+    query_rewritten: bool
+    insufficient_evidence: bool
+    evidence: list[EvidenceChunk]

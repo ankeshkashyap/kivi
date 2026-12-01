@@ -9,10 +9,20 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from database import get_db
+from generation.chat_service import run_chat_turn
+from generation.llm_client import (
+    LLMConfigurationError,
+    LLMError,
+    LLMRateLimitError,
+    LLMUnavailableError,
+)
+from ingestion.embeddings import EmbeddingError, embed_query
 from models import Conversation, Message, User
 from routers.auth import get_current_user
 from routers.documents import _get_owned_workspace
 from schemas import (
+    ChatRequest,
+    ChatResponse,
     ConversationCreate,
     ConversationDetailResponse,
     ConversationResponse,
@@ -126,3 +136,38 @@ def delete_conversation(
     conv = _get_owned_conversation(workspace_id, conversation_id, db, current_user)
     db.delete(conv)
     db.commit()
+
+
+@router.post("/{conversation_id}/messages", response_model=ChatResponse)
+def send_chat_message(
+    workspace_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    payload: ChatRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> ChatResponse:
+    """Run a grounded RAG chat turn inside an owned conversation."""
+    conv = _get_owned_conversation(workspace_id, conversation_id, db, current_user)
+
+    try:
+        return run_chat_turn(
+            db=db,
+            conversation=conv,
+            request=payload,
+            embed_fn=embed_query,
+        )
+    except LLMRateLimitError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(exc),
+        ) from exc
+    except (
+        LLMConfigurationError,
+        LLMUnavailableError,
+        LLMError,
+        EmbeddingError,
+    ) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
