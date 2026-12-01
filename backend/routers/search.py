@@ -7,13 +7,17 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
+from config import settings
 from database import get_db
 from ingestion.embeddings import EmbeddingError, embed_query
 from models import User
+from retrieval.fusion import reciprocal_rank_fusion
 from retrieval.search import lexical_search_chunks, vector_search_chunks
 from routers.auth import get_current_user
 from routers.documents import _get_owned_workspace
 from schemas import (
+    HybridSearchRequest,
+    HybridSearchResponse,
     LexicalSearchRequest,
     LexicalSearchResponse,
     VectorSearchRequest,
@@ -69,3 +73,45 @@ def lexical_search(
         document_id=payload.document_id,
     )
     return LexicalSearchResponse(query=payload.query, results=results)
+
+
+@router.post("/hybrid", response_model=HybridSearchResponse)
+def hybrid_search(
+    workspace_id: uuid.UUID,
+    payload: HybridSearchRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> HybridSearchResponse:
+    """Run hybrid dense + lexical search fused with Reciprocal Rank Fusion (RRF)."""
+    _get_owned_workspace(workspace_id, db, current_user)
+
+    try:
+        query_vec = embed_query(payload.query)
+    except EmbeddingError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+
+    candidate_limit = max(payload.top_k * 2, settings.hybrid_candidate_limit)
+    vector_results = vector_search_chunks(
+        db=db,
+        workspace_id=workspace_id,
+        query_vec=query_vec,
+        top_k=candidate_limit,
+        document_id=payload.document_id,
+    )
+    lexical_results = lexical_search_chunks(
+        db=db,
+        workspace_id=workspace_id,
+        query=payload.query,
+        top_k=candidate_limit,
+        document_id=payload.document_id,
+    )
+    results = reciprocal_rank_fusion(
+        vector_results=vector_results,
+        lexical_results=lexical_results,
+        k=settings.rrf_k,
+        top_k=payload.top_k,
+    )
+    return HybridSearchResponse(query=payload.query, results=results)

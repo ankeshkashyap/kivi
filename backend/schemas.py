@@ -183,3 +183,28 @@ VectorSearchResponse = SearchResponse
 LexicalSearchRequest = SearchRequest
 LexicalSearchResult = SearchResult
 LexicalSearchResponse = SearchResponse
+HybridSearchRequest = SearchRequest
+
+
+class HybridSearchResult(BaseModel):
+    """Single fused chunk with RRF score and per-source rank provenance."""
+
+    chunk_id: uuid.UUID
+    document_id: uuid.UUID
+    chunk_index: int
+    page_number: Optional[int]
+    section_heading: Optional[str]
+    content: str
+    score: float
+    vector_rank: Optional[int] = None
+    lexical_rank: Optional[int] = None
+    vector_score: Optional[float] = None
+    lexical_score: Optional[float] = None
+    sources: list[str]
+
+
+class HybridSearchResponse(BaseModel):
+    """Workspace-scoped hybrid RRF search response."""
+
+    query: str
+    results: list[HybridSearchResult]
