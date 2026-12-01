@@ -387,3 +387,33 @@ class DocumentVisual(Base):
             f"<DocumentVisual id={self.id} document_id={self.document_id} "
             f"type={self.element_type!r} page={self.page_number}>"
         )
+
+
+class CsvDataset(Base):
+    """A workspace-isolated CSV dataset with inspected column schema metadata."""
+
+    __tablename__ = "csv_datasets"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    storage_path: Mapped[str] = mapped_column(String(512), nullable=False)
+    file_size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    row_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    column_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    columns_schema: Mapped[list[dict]] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_utcnow,
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<CsvDataset id={self.id} name={self.name!r} "
+            f"rows={self.row_count} cols={self.column_count}>"
+        )

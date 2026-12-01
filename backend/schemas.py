@@ -1,7 +1,7 @@
 """Pydantic schemas for auth requests and responses."""
 
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 import uuid
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
@@ -132,6 +132,37 @@ class DocumentChunkResponse(BaseModel):
     section_heading: Optional[str]
     char_count: int
     metadata_json: Optional[dict[str, Any]]
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+# ---------------------------------------------------------------------------
+# CSV Dataset schemas (Day 11, Subgoal 1)
+# ---------------------------------------------------------------------------
+
+
+class CsvColumnSchema(BaseModel):
+    """Inspected metadata for a single CSV column."""
+
+    name: str
+    dtype: str
+    logical_type: Literal["numeric", "categorical", "datetime", "boolean", "text"]
+    null_count: int
+    distinct_count: int
+    sample_values: list[str]
+
+
+class CsvDatasetResponse(BaseModel):
+    """Uploaded CSV dataset metadata and inspected column schema."""
+
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    name: str
+    file_size_bytes: int
+    row_count: int
+    column_count: int
+    columns_schema: list[CsvColumnSchema]
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -284,6 +315,37 @@ class CitationResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+# ---------------------------------------------------------------------------
+# CSV Dataset schemas (Day 11, Subgoal 1)
+# ---------------------------------------------------------------------------
+
+
+class CsvColumnSchema(BaseModel):
+    """Inspected metadata for a single CSV column."""
+
+    name: str
+    dtype: str
+    logical_type: Literal["numeric", "categorical", "datetime", "boolean", "text"]
+    null_count: int
+    distinct_count: int
+    sample_values: list[str]
+
+
+class CsvDatasetResponse(BaseModel):
+    """Uploaded CSV dataset metadata and inspected column schema."""
+
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    name: str
+    file_size_bytes: int
+    row_count: int
+    column_count: int
+    columns_schema: list[CsvColumnSchema]
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
 class MessageResponse(BaseModel):
     """Single message turn within a conversation."""
 
@@ -371,6 +433,37 @@ class DocumentVisualResponse(BaseModel):
     extracted_text: Optional[str] = None
     description: Optional[str] = None
     model_name: Optional[str] = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+# ---------------------------------------------------------------------------
+# CSV Dataset schemas (Day 11, Subgoal 1)
+# ---------------------------------------------------------------------------
+
+
+class CsvColumnSchema(BaseModel):
+    """Inspected metadata for a single CSV column."""
+
+    name: str
+    dtype: str
+    logical_type: Literal["numeric", "categorical", "datetime", "boolean", "text"]
+    null_count: int
+    distinct_count: int
+    sample_values: list[str]
+
+
+class CsvDatasetResponse(BaseModel):
+    """Uploaded CSV dataset metadata and inspected column schema."""
+
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    name: str
+    file_size_bytes: int
+    row_count: int
+    column_count: int
+    columns_schema: list[CsvColumnSchema]
     created_at: datetime
 
     model_config = {"from_attributes": True}
