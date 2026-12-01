@@ -138,12 +138,12 @@ class DocumentChunkResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Vector Search schemas (Day 5, Subgoal 3)
+# Search schemas (Day 5, Subgoal 3 & Day 6, Subgoal 2)
 # ---------------------------------------------------------------------------
 
 
-class VectorSearchRequest(BaseModel):
-    """Dense vector similarity search request."""
+class SearchRequest(BaseModel):
+    """Workspace-scoped search request (vector or lexical)."""
 
     query: str = Field(min_length=1)
     top_k: int = Field(default=5, ge=1, le=50)
@@ -158,8 +158,8 @@ class VectorSearchRequest(BaseModel):
         return cleaned
 
 
-class VectorSearchResult(BaseModel):
-    """Single matched chunk with provenance and similarity score."""
+class SearchResult(BaseModel):
+    """Single matched chunk with provenance and relevance score."""
 
     chunk_id: uuid.UUID
     document_id: uuid.UUID
@@ -170,8 +170,16 @@ class VectorSearchResult(BaseModel):
     score: float
 
 
-class VectorSearchResponse(BaseModel):
-    """Dense vector search response."""
+class SearchResponse(BaseModel):
+    """Workspace-scoped search response."""
 
     query: str
-    results: list[VectorSearchResult]
+    results: list[SearchResult]
+
+
+VectorSearchRequest = SearchRequest
+VectorSearchResult = SearchResult
+VectorSearchResponse = SearchResponse
+LexicalSearchRequest = SearchRequest
+LexicalSearchResult = SearchResult
+LexicalSearchResponse = SearchResponse
