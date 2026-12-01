@@ -268,6 +268,22 @@ class ConversationResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class CitationResponse(BaseModel):
+    """Verified source citation attached to an assistant message."""
+
+    id: uuid.UUID
+    message_id: uuid.UUID
+    document_id: uuid.UUID
+    chunk_id: Optional[uuid.UUID] = None
+    evidence_index: int
+    document_title: str
+    page_number: Optional[int] = None
+    quote: str
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
 class MessageResponse(BaseModel):
     """Single message turn within a conversation."""
 
@@ -277,6 +293,7 @@ class MessageResponse(BaseModel):
     content: str
     standalone_query: Optional[str] = None
     created_at: datetime
+    citations: list[CitationResponse] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
 
@@ -334,3 +351,4 @@ class ChatResponse(BaseModel):
     query_rewritten: bool
     insufficient_evidence: bool
     evidence: list[EvidenceChunk]
+    citations: list[CitationResponse] = Field(default_factory=list)

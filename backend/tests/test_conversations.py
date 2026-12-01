@@ -7,11 +7,11 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import status
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from conftest import TestingSessionLocal
 from main import app
-from models import Conversation, Message
+from models import Citation, Conversation, Document, DocumentChunk, Message
 
 client = TestClient(app)
 
@@ -241,3 +241,122 @@ def test_conversation_isolation_404_and_unauthenticated_401():
         ).status_code
         == status.HTTP_404_NOT_FOUND
     )
+
+
+def test_citation_persistence_ordering_and_cascades():
+    """Citations persist ordered by evidence_index and respect CASCADE / SET NULL."""
+    token = _make_user("alice@example.com")
+    ws_id = _make_workspace(token)
+    conv_id = client.post(
+        f"/workspaces/{ws_id}/conversations",
+        json={"title": "Citations Thread"},
+        headers={"Authorization": f"Bearer {token}"},
+    ).json()["id"]
+
+    db = TestingSessionLocal()
+    try:
+        db.execute(text("PRAGMA foreign_keys=ON"))
+        ws_uuid = uuid.UUID(ws_id)
+        doc = Document(
+            workspace_id=ws_uuid,
+            filename="paper.pdf",
+            file_type="pdf",
+            file_size_bytes=128,
+            storage_path=f"storage/uploads/{ws_id}/paper.pdf",
+            content_hash="a" * 64,
+            status="completed",
+        )
+        db.add(doc)
+        db.flush()
+
+        chunk = DocumentChunk(
+            document_id=doc.id,
+            workspace_id=ws_uuid,
+            chunk_index=0,
+            content="RRF combines ranked lists.",
+            page_number=2,
+            section_heading="RRF",
+            char_count=26,
+            metadata_json={"source_type": "pdf"},
+        )
+        db.add(chunk)
+        db.flush()
+
+        user_msg = Message(
+            conversation_id=uuid.UUID(conv_id),
+            role="user",
+            content="What is RRF?",
+        )
+        asst_msg = Message(
+            conversation_id=uuid.UUID(conv_id),
+            role="assistant",
+            content="RRF combines lists [1][2].",
+        )
+        db.add_all([user_msg, asst_msg])
+        db.flush()
+
+        # Insert out of order to verify evidence_index ordering
+        c2 = Citation(
+            message_id=asst_msg.id,
+            document_id=doc.id,
+            chunk_id=chunk.id,
+            evidence_index=2,
+            document_title="paper.pdf",
+            page_number=2,
+            quote="Second quote",
+        )
+        c1 = Citation(
+            message_id=asst_msg.id,
+            document_id=doc.id,
+            chunk_id=chunk.id,
+            evidence_index=1,
+            document_title="paper.pdf",
+            page_number=2,
+            quote="RRF combines ranked lists.",
+        )
+        db.add_all([c2, c1])
+        db.commit()
+        chunk_id = chunk.id
+        c1_id = c1.id
+    finally:
+        db.execute(text("PRAGMA foreign_keys=OFF"))
+        db.close()
+
+    detail = client.get(
+        f"/workspaces/{ws_id}/conversations/{conv_id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert detail.status_code == status.HTTP_200_OK
+    msgs = detail.json()["messages"]
+    assert msgs[0]["citations"] == []
+    assert [c["evidence_index"] for c in msgs[1]["citations"]] == [1, 2]
+    assert msgs[1]["citations"][0]["quote"] == "RRF combines ranked lists."
+
+    # Deleting DocumentChunk sets Citation.chunk_id to NULL without deleting Citation
+    db = TestingSessionLocal()
+    try:
+        db.execute(text("PRAGMA foreign_keys=ON"))
+        chunk_row = db.get(DocumentChunk, chunk_id)
+        assert chunk_row is not None
+        db.delete(chunk_row)
+        db.commit()
+
+        cit_row = db.get(Citation, c1_id)
+        assert cit_row is not None
+        assert cit_row.chunk_id is None
+    finally:
+        db.execute(text("PRAGMA foreign_keys=OFF"))
+        db.close()
+
+    # Deleting Conversation cascades to Messages and Citations
+    del_resp = client.delete(
+        f"/workspaces/{ws_id}/conversations/{conv_id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert del_resp.status_code == status.HTTP_204_NO_CONTENT
+
+    db = TestingSessionLocal()
+    try:
+        assert db.execute(select(Citation)).scalars().all() == []
+    finally:
+        db.close()

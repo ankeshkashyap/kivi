@@ -296,6 +296,55 @@ class Message(Base):
         "Conversation",
         back_populates="messages",
     )
+    citations: Mapped[list["Citation"]] = relationship(
+        "Citation",
+        back_populates="message",
+        cascade="all, delete-orphan",
+        order_by="Citation.evidence_index",
+    )
 
     def __repr__(self) -> str:
         return f"<Message id={self.id} conversation_id={self.conversation_id} role={self.role!r}>"
+
+
+class Citation(Base):
+    """A verified source citation linked to an assistant message."""
+
+    __tablename__ = "citations"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    message_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    chunk_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("document_chunks.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    evidence_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    document_title: Mapped[str] = mapped_column(String(255), nullable=False)
+    page_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    quote: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_utcnow,
+    )
+
+    message: Mapped["Message"] = relationship(
+        "Message",
+        back_populates="citations",
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<Citation id={self.id} message_id={self.message_id} "
+            f"evidence_index={self.evidence_index}>"
+        )
