@@ -58,10 +58,23 @@ class Settings:
             os.getenv("RERANKER_CANDIDATE_LIMIT", "20")
         )
 
+        # Multi-query expansion (Gemini free tier)
+        self.gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
+        self.gemini_expansion_model: str = os.getenv(
+            "GEMINI_EXPANSION_MODEL", "gemini-3.5-flash-lite"
+        )
+        self.multi_query_max_variations: int = int(
+            os.getenv("MULTI_QUERY_MAX_VARIATIONS", "3")
+        )
+        self.gemini_timeout_seconds: float = float(
+            os.getenv("GEMINI_TIMEOUT_SECONDS", "10.0")
+        )
+
         self.validate_chunk_config()
         self.validate_embedding_config()
         self.validate_retrieval_config()
         self.validate_reranker_config()
+        self.validate_expansion_config()
 
     def validate_chunk_config(self) -> None:
         """Ensure chunking parameters are positive and overlap < size."""
@@ -93,6 +106,15 @@ class Settings:
         if not self.reranker_model_name.strip():
             raise ValueError("RERANKER_MODEL_NAME must not be empty.")
 
+    def validate_expansion_config(self) -> None:
+        """Ensure multi-query expansion parameters are valid."""
+        if not self.gemini_expansion_model.strip():
+            raise ValueError("GEMINI_EXPANSION_MODEL must not be empty.")
+        if not (1 <= self.multi_query_max_variations <= 5):
+            raise ValueError("MULTI_QUERY_MAX_VARIATIONS must be between 1 and 5.")
+        if self.gemini_timeout_seconds <= 0:
+            raise ValueError("GEMINI_TIMEOUT_SECONDS must be > 0.")
+
     def validate(self) -> None:
         """Fail fast if required configuration is missing."""
         missing = []
@@ -108,6 +130,7 @@ class Settings:
         self.validate_embedding_config()
         self.validate_retrieval_config()
         self.validate_reranker_config()
+        self.validate_expansion_config()
 
 
 settings = Settings()
