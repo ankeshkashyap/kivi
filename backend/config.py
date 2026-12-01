@@ -82,12 +82,25 @@ class Settings:
         )
         self.rag_default_top_k: int = int(os.getenv("RAG_DEFAULT_TOP_K", "5"))
 
+        # Multimodal vision (Gemini free tier)
+        self.enable_vision_interpretation: bool = (
+            os.getenv("ENABLE_VISION_INTERPRETATION", "false").strip().lower()
+            in {"1", "true", "yes", "on"}
+        )
+        self.gemini_vision_model: str = os.getenv(
+            "GEMINI_VISION_MODEL", "gemini-3.8-flash"
+        )
+        self.vision_max_batch_size: int = int(
+            os.getenv("VISION_MAX_BATCH_SIZE", "4")
+        )
+
         self.validate_chunk_config()
         self.validate_embedding_config()
         self.validate_retrieval_config()
         self.validate_reranker_config()
         self.validate_expansion_config()
         self.validate_generation_config()
+        self.validate_vision_config()
 
     def validate_chunk_config(self) -> None:
         """Ensure chunking parameters are positive and overlap < size."""
@@ -139,6 +152,13 @@ class Settings:
         if not (1 <= self.rag_default_top_k <= 50):
             raise ValueError("RAG_DEFAULT_TOP_K must be between 1 and 50.")
 
+    def validate_vision_config(self) -> None:
+        """Ensure multimodal vision parameters are valid."""
+        if not self.gemini_vision_model.strip():
+            raise ValueError("GEMINI_VISION_MODEL must not be empty.")
+        if not (1 <= self.vision_max_batch_size <= 16):
+            raise ValueError("VISION_MAX_BATCH_SIZE must be between 1 and 16.")
+
     def validate(self) -> None:
         """Fail fast if required configuration is missing."""
         missing = []
@@ -156,6 +176,7 @@ class Settings:
         self.validate_reranker_config()
         self.validate_expansion_config()
         self.validate_generation_config()
+        self.validate_vision_config()
 
 
 settings = Settings()

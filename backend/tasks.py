@@ -14,6 +14,7 @@ from ingestion.chunker import chunk_parsed_units
 from ingestion.embeddings import EmbeddingError, embed_texts
 from ingestion.multimodal import ExtractedVisual, extract_pdf_multimodal
 from ingestion.parsers import DocumentParseError, ParsedUnit, parse_document
+from ingestion.vision import describe_visuals_batched
 from models import Document, DocumentChunk, DocumentVisual, IngestionJob
 
 # Allow overriding SessionLocal for testing
@@ -75,10 +76,12 @@ def process_document_task(job_id: str) -> None:
                 document.storage_path, units
             )
             if extracted_visuals:
+                vision_model = settings.gemini_vision_model.strip()
                 hashes = [v.content_hash for v in extracted_visuals]
                 cached_rows = db.execute(
                     select(DocumentVisual).where(
                         DocumentVisual.content_hash.in_(hashes),
+                        DocumentVisual.model_name == vision_model,
                         DocumentVisual.description.is_not(None),
                     )
                 ).scalars().all()
@@ -88,6 +91,23 @@ def process_document_task(job_id: str) -> None:
                             row.description,
                             row.model_name,
                         )
+
+                if settings.enable_vision_interpretation:
+                    uncached_images = [
+                        v
+                        for v in extracted_visuals
+                        if v.element_type == "image"
+                        and v.content_hash not in cached_by_hash
+                    ]
+                    if uncached_images:
+                        generated = describe_visuals_batched(
+                            uncached_images,
+                            model_name=vision_model,
+                            max_batch_size=settings.vision_max_batch_size,
+                        )
+                        for content_hash, desc in generated.items():
+                            cached_by_hash[content_hash] = (desc, vision_model)
+
                 for vis in extracted_visuals:
                     cached = cached_by_hash.get(vis.content_hash)
                     visual_text = cached[0] if cached else None
