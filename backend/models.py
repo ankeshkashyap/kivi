@@ -348,3 +348,42 @@ class Citation(Base):
             f"<Citation id={self.id} message_id={self.message_id} "
             f"evidence_index={self.evidence_index}>"
         )
+
+
+class DocumentVisual(Base):
+    """Extracted visual element or OCR scan with content-hash cache metadata."""
+
+    __tablename__ = "document_visuals"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    page_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    element_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    extracted_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    model_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_utcnow,
+    )
+
+    __table_args__ = (
+        Index("ix_document_visuals_hash_model", "content_hash", "model_name"),
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<DocumentVisual id={self.id} document_id={self.document_id} "
+            f"type={self.element_type!r} page={self.page_number}>"
+        )

@@ -352,3 +352,25 @@ class ChatResponse(BaseModel):
     insufficient_evidence: bool
     evidence: list[EvidenceChunk]
     citations: list[CitationResponse] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Visual Asset schemas (Day 10, Subgoal 1)
+# ---------------------------------------------------------------------------
+
+
+class DocumentVisualResponse(BaseModel):
+    """Persisted visual element or OCR scan metadata."""
+
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    document_id: uuid.UUID
+    page_number: Optional[int] = None
+    element_type: str
+    content_hash: str
+    extracted_text: Optional[str] = None
+    description: Optional[str] = None
+    model_name: Optional[str] = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
