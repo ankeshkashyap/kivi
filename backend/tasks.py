@@ -5,15 +5,16 @@ from __future__ import annotations
 import re
 import uuid
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from celery_app import celery_app
 from config import settings
 from database import SessionLocal as DefaultSessionLocal
 from ingestion.chunker import chunk_parsed_units
 from ingestion.embeddings import EmbeddingError, embed_texts
-from ingestion.parsers import DocumentParseError, parse_document
-from models import Document, DocumentChunk, IngestionJob
+from ingestion.multimodal import ExtractedVisual, extract_pdf_multimodal
+from ingestion.parsers import DocumentParseError, ParsedUnit, parse_document
+from models import Document, DocumentChunk, DocumentVisual, IngestionJob
 
 # Allow overriding SessionLocal for testing
 SessionLocal = DefaultSessionLocal
@@ -67,6 +68,42 @@ def process_document_task(job_id: str) -> None:
 
         units = parse_document(document.storage_path, document.file_type)
 
+        extracted_visuals: list[ExtractedVisual] = []
+        cached_by_hash: dict[str, tuple[str, str | None]] = {}
+        if document.file_type.lower() == "pdf":
+            units, extracted_visuals = extract_pdf_multimodal(
+                document.storage_path, units
+            )
+            if extracted_visuals:
+                hashes = [v.content_hash for v in extracted_visuals]
+                cached_rows = db.execute(
+                    select(DocumentVisual).where(
+                        DocumentVisual.content_hash.in_(hashes),
+                        DocumentVisual.description.is_not(None),
+                    )
+                ).scalars().all()
+                for row in cached_rows:
+                    if row.content_hash not in cached_by_hash and row.description:
+                        cached_by_hash[row.content_hash] = (
+                            row.description,
+                            row.model_name,
+                        )
+                for vis in extracted_visuals:
+                    cached = cached_by_hash.get(vis.content_hash)
+                    visual_text = cached[0] if cached else None
+                    if visual_text and vis.element_type != "page_scan":
+                        units.append(
+                            ParsedUnit(
+                                text=visual_text,
+                                page_number=vis.page_number,
+                                section_heading=f"Visual ({vis.element_type})",
+                                metadata={
+                                    "source_type": "visual",
+                                    "element_type": vis.element_type,
+                                },
+                            )
+                        )
+
         # Stage 2: Structure-aware recursive chunking
         job.status = "chunking"
         job.stage = "chunking"
@@ -91,13 +128,43 @@ def process_document_task(job_id: str) -> None:
                 batch_size=settings.embedding_batch_size,
             )
 
-        # Idempotent replace: clear prior chunks for this document before inserting
+        # Idempotent replace: clear prior chunks & visuals for this document
         db.execute(
             delete(DocumentChunk).where(
                 DocumentChunk.document_id == document.id,
                 DocumentChunk.workspace_id == document.workspace_id,
             )
         )
+        db.execute(
+            delete(DocumentVisual).where(
+                DocumentVisual.document_id == document.id,
+                DocumentVisual.workspace_id == document.workspace_id,
+            )
+        )
+        if extracted_visuals:
+            db.add_all(
+                [
+                    DocumentVisual(
+                        workspace_id=document.workspace_id,
+                        document_id=document.id,
+                        page_number=vis.page_number,
+                        element_type=vis.element_type,
+                        content_hash=vis.content_hash,
+                        extracted_text=vis.extracted_text,
+                        description=(
+                            cached_by_hash[vis.content_hash][0]
+                            if vis.content_hash in cached_by_hash
+                            else None
+                        ),
+                        model_name=(
+                            cached_by_hash[vis.content_hash][1]
+                            if vis.content_hash in cached_by_hash
+                            else None
+                        ),
+                    )
+                    for vis in extracted_visuals
+                ]
+            )
         if chunks:
             db.add_all(
                 [
