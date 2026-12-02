@@ -27,8 +27,11 @@ export interface WorkspaceResponse {
 export type IngestionStatus =
   | 'pending'
   | 'queued'
+  | 'uploaded'
   | 'processing'
   | 'extracting'
+  | 'ocr_processing'
+  | 'visual_analysis'
   | 'chunking'
   | 'embedding'
   | 'indexing'

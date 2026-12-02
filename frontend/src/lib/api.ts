@@ -159,8 +159,11 @@ export const api = {
   },
 
   documents: {
-    list(workspaceId: string): Promise<DocumentResponse[]> {
-      return request<DocumentResponse[]>(`/workspaces/${workspaceId}/documents`);
+    list(workspaceId: string, signal?: AbortSignal): Promise<DocumentResponse[]> {
+      return request<DocumentResponse[]>(
+        `/workspaces/${workspaceId}/documents`,
+        { signal },
+      );
     },
     upload(workspaceId: string, file: File): Promise<DocumentUploadResponse> {
       const formData = new FormData();
@@ -173,9 +176,14 @@ export const api = {
         },
       );
     },
-    getJob(workspaceId: string, jobId: string): Promise<IngestionJobResponse> {
+    getJob(
+      workspaceId: string,
+      jobId: string,
+      signal?: AbortSignal,
+    ): Promise<IngestionJobResponse> {
       return request<IngestionJobResponse>(
         `/workspaces/${workspaceId}/jobs/${jobId}`,
+        { signal },
       );
     },
     listChunks(
@@ -195,8 +203,14 @@ export const api = {
   },
 
   datasets: {
-    list(workspaceId: string): Promise<CsvDatasetResponse[]> {
-      return request<CsvDatasetResponse[]>(`/workspaces/${workspaceId}/datasets`);
+    list(
+      workspaceId: string,
+      signal?: AbortSignal,
+    ): Promise<CsvDatasetResponse[]> {
+      return request<CsvDatasetResponse[]>(
+        `/workspaces/${workspaceId}/datasets`,
+        { signal },
+      );
     },
     upload(workspaceId: string, file: File): Promise<CsvDatasetResponse> {
       const formData = new FormData();

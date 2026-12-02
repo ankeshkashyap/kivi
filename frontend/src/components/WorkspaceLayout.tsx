@@ -19,6 +19,7 @@ import { useAuth } from '../hooks/useAuth';
 import { useWorkspace } from '../hooks/useWorkspace';
 import { ApiError } from '../lib/api';
 import type { WorkspaceResponse } from '../types/api';
+import { DocumentExplorer } from './DocumentExplorer';
 
 type MobilePane = 'sources' | 'research' | 'evidence';
 
@@ -469,40 +470,14 @@ export function WorkspaceLayout() {
           </div>
 
           <div className="flex-1 flex min-h-0 overflow-hidden">
-            {/* Left Pane: Document Explorer Slot */}
+            {/* Left Pane: Document Explorer */}
             <aside
               aria-label="Document explorer"
               className={`${
                 mobilePane === 'sources' ? 'flex' : 'hidden'
               } lg:flex flex-col w-full lg:w-[280px] xl:w-[310px] shrink-0 border-r border-[var(--color-border)] surface-paper min-h-0 overflow-hidden`}
             >
-              <div className="h-10 px-4 border-b border-[var(--color-border)] flex items-center justify-between shrink-0">
-                <div className="flex items-center gap-2">
-                  <FileText
-                    className="h-3.5 w-3.5 text-[var(--color-cyan)]"
-                    strokeWidth={1.5}
-                  />
-                  <h2 className="text-xs font-medium tracking-wide uppercase text-[var(--color-ink-display)]">
-                    Sources
-                  </h2>
-                </div>
-                <span className="font-mono text-[11px] text-[var(--color-ink-secondary)]">
-                  Subgoal 4
-                </span>
-              </div>
-
-              <div className="flex-1 overflow-y-auto p-4 space-y-3">
-                <div className="rounded-[var(--panel-radius)] border border-[var(--color-border)] bg-[var(--color-bg-canvas)]/70 p-3.5 space-y-2">
-                  <p className="font-mono text-[11px] text-[var(--color-cyan)]">
-                    Document Explorer Slot
-                  </p>
-                  <p className="text-xs leading-relaxed text-[var(--color-ink-secondary)]">
-                    Multi-source uploads (PDF, DOCX, PPTX, TXT, MD), webpage
-                    ingestion, CSV dataset inspection, and smart 3s Celery job
-                    polling attach here in Subgoal 4.
-                  </p>
-                </div>
-              </div>
+              <DocumentExplorer key={activeWorkspaceId ?? 'none'} />
             </aside>
 
             {/* Center Pane: AI Conversation & CSV Analytics Frame */}
