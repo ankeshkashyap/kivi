@@ -170,7 +170,7 @@ export function DocumentExplorer() {
   };
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+    <div className="flex flex-col flex-1 h-full min-h-0 overflow-hidden">
       {/* Pane Header */}
       <div className="h-10 px-4 border-b border-[var(--color-border)] flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
@@ -301,7 +301,7 @@ export function DocumentExplorer() {
       </div>
 
       {/* Categorized Source Lists */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-5">
+      <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-5">
         {/* Documents Section */}
         <section aria-labelledby="explorer-docs-heading">
           <div className="flex items-center justify-between mb-2 px-1">

@@ -36,6 +36,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [selectedSource, setSelectedSource] = useState<SelectedSource>(null);
   const [selectedCitation, setSelectedCitation] =
     useState<CitationResponse | null>(null);
+  const [isSourcesOpen, setIsSourcesOpen] = useState<boolean>(true);
   const [isEvidenceOpen, setIsEvidenceOpen] = useState<boolean>(true);
 
   const fetchSeqRef = useRef(0);
@@ -156,6 +157,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [userEmail, persistWorkspaceId],
   );
 
+  const selectSource = useCallback((source: SelectedSource) => {
+    setSelectedSource(source);
+    if (source !== null) {
+      setSelectedCitation(null);
+      setIsEvidenceOpen(true);
+    }
+  }, []);
+
   const selectCitation = useCallback((citation: CitationResponse | null) => {
     setSelectedCitation(citation);
     if (citation !== null) {
@@ -200,6 +209,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [workspaces, userEmail, persistWorkspaceId],
   );
 
+  const toggleSources = useCallback(() => {
+    setIsSourcesOpen((prev) => !prev);
+  }, []);
+
   const toggleEvidence = useCallback(() => {
     setIsEvidenceOpen((prev) => !prev);
   }, []);
@@ -218,10 +231,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       activeWorkspace,
       selectedSource,
       selectedCitation,
+      isSourcesOpen,
       isEvidenceOpen,
       setActiveWorkspaceId,
-      setSelectedSource,
+      setSelectedSource: selectSource,
       selectCitation,
+      toggleSources,
+      setSourcesOpen: setIsSourcesOpen,
       toggleEvidence,
       setEvidenceOpen: setIsEvidenceOpen,
       refreshWorkspaces,
@@ -236,9 +252,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       activeWorkspace,
       selectedSource,
       selectedCitation,
+      isSourcesOpen,
       isEvidenceOpen,
       setActiveWorkspaceId,
+      selectSource,
       selectCitation,
+      toggleSources,
       toggleEvidence,
       refreshWorkspaces,
       createWorkspace,

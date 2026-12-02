@@ -297,10 +297,17 @@ export function EvidenceViewer() {
   const [zoomMode, setZoomMode] = useState<'fit' | 'custom'>('fit');
   const [scale, setScale] = useState<number>(1.0);
   const [containerWidth, setContainerWidth] = useState<number>(320);
+  const [pageMetrics, setPageMetrics] = useState<{
+    width: number;
+    aspect: number;
+  }>({ width: 595, aspect: 1.414 });
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const citedChunkRef = useRef<HTMLDivElement | null>(null);
   const createdUrlsRef = useRef<Set<string>>(new Set());
+  const pageSlotRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const programmaticScrollRef = useRef<number | null>(null);
+  const scrollTimerRef = useRef<number | null>(null);
 
   // Revoke all created object URLs on unmount (workspace switch or sign-out)
   useEffect(() => {
@@ -345,7 +352,7 @@ export function EvidenceViewer() {
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [activeTab, activeDocumentId, activeDatasetId]);
 
   // Fetch document list metadata when activeDocumentId is missing from docsById
   const hasDocMeta = Boolean(activeDocumentId && activeDocumentId in docsById);
@@ -720,26 +727,21 @@ export function EvidenceViewer() {
     [selectedCitation],
   );
 
-  const isCitedPdfPage = Boolean(
-    selectedCitation &&
-      (selectedCitation.page_number === null ||
-        selectedCitation.page_number === currentPage),
-  );
+  const citedPageNum = selectedCitation
+    ? (selectedCitation.page_number ?? 1)
+    : null;
 
-  const pdfBBoxes = useMemo(
+  const citedBBoxes = useMemo(
     () =>
-      isCitedPdfPage
-        ? extractNormalizedBBoxes(matchedChunk, currentPage)
+      citedPageNum !== null
+        ? extractNormalizedBBoxes(matchedChunk, citedPageNum)
         : [],
-    [isCitedPdfPage, matchedChunk, currentPage],
+    [citedPageNum, matchedChunk],
   );
 
-  const customTextRenderer = useCallback(
-    ({ str }: { str: string }) => {
-      if (!isCitedPdfPage) return str;
-      return highlightPdfTextItem(str, highlightRegex);
-    },
-    [isCitedPdfPage, highlightRegex],
+  const citedTextRenderer = useCallback(
+    ({ str }: { str: string }) => highlightPdfTextItem(str, highlightRegex),
+    [highlightRegex],
   );
 
   const pdfPageTables = useMemo(() => {
@@ -776,15 +778,115 @@ export function EvidenceViewer() {
       !(activeDocumentId in chunkErrors),
   );
 
-  const goToPage = (nextPage: number) => {
-    if (!targetKey) return;
-    const bounded =
-      totalPages > 0
-        ? Math.min(Math.max(1, nextPage), totalPages)
-        : Math.max(1, nextPage);
-    setManualPage({ key: targetKey, page: bounded });
-    setEditingPageInput(null);
-  };
+  const scrollToPdfPage = useCallback((pageNum: number, smooth = true) => {
+    const slot = pageSlotRefs.current.get(pageNum);
+    if (!slot) return;
+    programmaticScrollRef.current = pageNum;
+    if (scrollTimerRef.current !== null) {
+      window.clearTimeout(scrollTimerRef.current);
+    }
+    slot.scrollIntoView({
+      block: 'start',
+      inline: 'nearest',
+      behavior: smooth ? 'smooth' : 'auto',
+    });
+    scrollTimerRef.current = window.setTimeout(() => {
+      programmaticScrollRef.current = null;
+      scrollTimerRef.current = null;
+    }, 550);
+  }, []);
+
+  const goToPage = useCallback(
+    (nextPage: number) => {
+      if (!targetKey) return;
+      const bounded =
+        totalPages > 0
+          ? Math.min(Math.max(1, nextPage), totalPages)
+          : Math.max(1, nextPage);
+      setManualPage({ key: targetKey, page: bounded });
+      setEditingPageInput(null);
+      if (docFormat === 'pdf') {
+        requestAnimationFrame(() => scrollToPdfPage(bounded, true));
+      }
+    },
+    [targetKey, totalPages, docFormat, scrollToPdfPage],
+  );
+
+  // Sync horizontal strip scroll position when citation changes
+  useEffect(() => {
+    if (
+      activeTab !== 'document' ||
+      isNonPdf ||
+      pdfNumPages === 0 ||
+      !selectedCitation
+    ) {
+      return;
+    }
+    const targetPage = Math.min(
+      Math.max(1, selectedCitation.page_number ?? 1),
+      pdfNumPages,
+    );
+    const raf = requestAnimationFrame(() => scrollToPdfPage(targetPage, true));
+    return () => cancelAnimationFrame(raf);
+  }, [
+    activeTab,
+    isNonPdf,
+    pdfNumPages,
+    selectedCitation,
+    scrollToPdfPage,
+  ]);
+
+  // Two-way sync: update active page indicator as user scrolls vertically
+  useEffect(() => {
+    const root = viewportRef.current;
+    if (
+      !root ||
+      activeTab !== 'document' ||
+      isNonPdf ||
+      pdfNumPages === 0 ||
+      !targetKey
+    ) {
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        let bestPage: number | null = null;
+        let bestRatio = 0;
+        for (const entry of entries) {
+          if (entry.isIntersecting && entry.intersectionRatio >= 0.4) {
+            const p = Number(entry.target.getAttribute('data-page'));
+            if (Number.isFinite(p) && entry.intersectionRatio > bestRatio) {
+              bestRatio = entry.intersectionRatio;
+              bestPage = p;
+            }
+          }
+        }
+        if (bestPage === null) return;
+
+        if (programmaticScrollRef.current !== null) {
+          if (bestPage === programmaticScrollRef.current) {
+            programmaticScrollRef.current = null;
+          } else {
+            return;
+          }
+        }
+
+        setManualPage((prev) =>
+          prev && prev.key === targetKey && prev.page === bestPage
+            ? prev
+            : { key: targetKey, page: bestPage },
+        );
+      },
+      { root, threshold: [0.4, 0.65] },
+    );
+
+    for (const slot of pageSlotRefs.current.values()) {
+      observer.observe(slot);
+    }
+
+    return () => observer.disconnect();
+  }, [activeTab, isNonPdf, pdfNumPages, targetKey, activeDocState?.url]);
 
   const handlePageSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -833,7 +935,7 @@ export function EvidenceViewer() {
   }, [docChunks]);
 
   return (
-    <div className="flex flex-1 flex-col min-h-0 overflow-hidden">
+    <div className="flex flex-1 flex-col h-full min-h-0 overflow-hidden">
       {/* Right Pane Header */}
       <div className="h-10 px-4 border-b border-[var(--color-border)] flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
@@ -921,7 +1023,7 @@ export function EvidenceViewer() {
       )}
 
       {!hasAnyTarget ? (
-        <div className="flex-1 overflow-y-auto p-4">
+        <div className="flex-1 min-h-0 overflow-y-auto p-4">
           <div className="rounded-[var(--panel-radius)] border border-[var(--color-border)] bg-[var(--color-bg-canvas)]/70 p-4 space-y-2">
             <p className="font-mono text-[11px] text-[var(--color-cyan)]">
               Evidence Viewer Ready
@@ -936,7 +1038,7 @@ export function EvidenceViewer() {
         </div>
       ) : activeTab === 'source' ? (
         /* Source / Dataset Inspector Tab */
-        <div className="flex-1 overflow-y-auto surface-concrete p-4 space-y-3">
+        <div className="flex-1 min-h-0 overflow-y-auto surface-concrete p-4 space-y-3">
           {activeDatasetId ? (
             datasetError ? (
               <div
@@ -1134,7 +1236,7 @@ export function EvidenceViewer() {
         </div>
       ) : activeTab === 'visuals' ? (
         /* Extracted Visual Assets Gallery Tab */
-        <div className="flex-1 overflow-y-auto surface-concrete p-4 space-y-3">
+        <div className="flex-1 min-h-0 overflow-y-auto surface-concrete p-4 space-y-3">
           {activeDocumentId && visualErrors[activeDocumentId] ? (
             <div
               role="alert"
@@ -1453,7 +1555,7 @@ export function EvidenceViewer() {
           {/* Scrollable Evidence Content Viewport */}
           <div
             ref={viewportRef}
-            className="flex-1 overflow-auto surface-concrete p-3.5"
+            className="flex-1 min-h-0 overflow-auto surface-concrete p-3.5"
           >
             {isNonPdf ? (
               isLoadingChunks ? (
@@ -1563,104 +1665,187 @@ export function EvidenceViewer() {
                 <span>{activeDocState.error}</span>
               </div>
             ) : activeDocState?.url ? (
-              <div className="flex flex-col items-center gap-4">
-                <Document
-                  file={activeDocState.url}
-                  onLoadSuccess={({ numPages: nextTotal }) => {
-                    setLoadedPdf((prev) =>
-                      prev && prev.docId === activeDocumentId
-                        ? { ...prev, numPages: nextTotal, error: null }
-                        : prev,
-                    );
-                  }}
-                  onLoadError={(err) => {
-                    setLoadedPdf((prev) =>
-                      prev && prev.docId === activeDocumentId
-                        ? {
-                            ...prev,
-                            error:
-                              err instanceof Error
-                                ? err.message
-                                : 'Unable to parse PDF file.',
-                          }
-                        : prev,
-                    );
-                  }}
-                  loading={
-                    <div className="py-12 flex items-center gap-2 font-mono text-xs text-[var(--color-cyan)]">
-                      <Loader2
-                        className="h-4 w-4 animate-spin text-[var(--color-accent)]"
-                        strokeWidth={1.75}
-                      />
-                      <span>Rendering PDF document...</span>
-                    </div>
-                  }
-                  error={
-                    <div
-                      role="alert"
-                      className="w-full rounded-[var(--panel-radius)] border border-[var(--color-accent-border)] bg-[var(--color-accent-soft)] p-3.5 text-xs text-[var(--color-accent)]"
-                    >
-                      Failed to render PDF document.
-                    </div>
-                  }
-                >
-                  <div className="relative border border-[var(--color-border-strong)] bg-white shadow-lg">
-                    <Page
-                      pageNumber={currentPage}
-                      width={zoomMode === 'fit' ? fitWidth : undefined}
-                      scale={zoomMode === 'custom' ? scale : undefined}
-                      renderTextLayer
-                      renderAnnotationLayer
-                      customTextRenderer={customTextRenderer}
-                      loading={
-                        <div className="flex h-64 w-56 items-center justify-center bg-[#121416] font-mono text-xs text-[var(--color-cyan)]">
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        </div>
-                      }
+              <Document
+                file={activeDocState.url}
+                onLoadSuccess={({ numPages: nextTotal }) => {
+                  setLoadedPdf((prev) =>
+                    prev && prev.docId === activeDocumentId
+                      ? { ...prev, numPages: nextTotal, error: null }
+                      : prev,
+                  );
+                }}
+                onLoadError={(err) => {
+                  setLoadedPdf((prev) =>
+                    prev && prev.docId === activeDocumentId
+                      ? {
+                          ...prev,
+                          error:
+                            err instanceof Error
+                              ? err.message
+                              : 'Unable to parse PDF file.',
+                        }
+                      : prev,
+                  );
+                }}
+                loading={
+                  <div className="py-12 flex items-center justify-center gap-2 font-mono text-xs text-[var(--color-cyan)]">
+                    <Loader2
+                      className="h-4 w-4 animate-spin text-[var(--color-accent)]"
+                      strokeWidth={1.75}
                     />
+                    <span>Rendering PDF document...</span>
+                  </div>
+                }
+                error={
+                  <div
+                    role="alert"
+                    className="w-full rounded-[var(--panel-radius)] border border-[var(--color-accent-border)] bg-[var(--color-accent-soft)] p-3.5 text-xs text-[var(--color-accent)]"
+                  >
+                    Failed to render PDF document.
+                  </div>
+                }
+                className="min-w-full w-max flex flex-col gap-4"
+              >
+                {Array.from(
+                  { length: Math.max(1, pdfNumPages) },
+                  (_, idx) => idx + 1,
+                ).map((pageNum) => {
+                  const isNearActive = Math.abs(pageNum - currentPage) <= 2;
+                  const isCitedPage = citedPageNum === pageNum;
+                  const slotWidth =
+                    zoomMode === 'fit'
+                      ? fitWidth
+                      : Math.round(pageMetrics.width * scale);
+                  const slotHeight = Math.round(slotWidth * pageMetrics.aspect);
 
-                    {/* Bounding-Box Signal Vermilion Overlay (when coordinates exist) */}
-                    {pdfBBoxes.length > 0 && (
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-0"
-                      >
-                        {pdfBBoxes.map((box, idx) => (
-                          <div
-                            key={`bbox-${idx}`}
-                            className="absolute rounded-[2px] border border-[#F25C2A] bg-[#F25C2A]/20"
-                            style={{
-                              left: `${box.x}%`,
-                              top: `${box.y}%`,
-                              width: `${box.width}%`,
-                              height: `${box.height}%`,
+                  return (
+                    <div
+                      key={`pdf-page-${pageNum}`}
+                      ref={(el) => {
+                        if (el) {
+                          pageSlotRefs.current.set(pageNum, el);
+                        } else {
+                          pageSlotRefs.current.delete(pageNum);
+                        }
+                      }}
+                      data-page={pageNum}
+                      className="shrink-0 mx-auto flex flex-col items-center gap-1.5"
+                    >
+                      {isNearActive ? (
+                        <div
+                          className={`relative border bg-white shadow-lg ${
+                            isCitedPage
+                              ? 'border-[var(--color-accent)]'
+                              : 'border-[var(--color-border-strong)]'
+                          }`}
+                        >
+                          <Page
+                            pageNumber={pageNum}
+                            width={zoomMode === 'fit' ? fitWidth : undefined}
+                            scale={zoomMode === 'custom' ? scale : undefined}
+                            renderTextLayer
+                            renderAnnotationLayer
+                            customTextRenderer={
+                              isCitedPage ? citedTextRenderer : undefined
+                            }
+                            onLoadSuccess={(page) => {
+                              if (
+                                page.originalWidth > 0 &&
+                                page.originalHeight > 0
+                              ) {
+                                const nextAspect =
+                                  page.originalHeight / page.originalWidth;
+                                setPageMetrics((prev) =>
+                                  Math.abs(prev.width - page.originalWidth) > 2 ||
+                                  Math.abs(prev.aspect - nextAspect) > 0.02
+                                    ? {
+                                        width: page.originalWidth,
+                                        aspect: nextAspect,
+                                      }
+                                    : prev,
+                                );
+                              }
                             }}
+                            loading={
+                              <div
+                                style={{ width: slotWidth, height: slotHeight }}
+                                className="flex items-center justify-center bg-[#121416] font-mono text-xs text-[var(--color-cyan)]"
+                              >
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                              </div>
+                            }
                           />
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </Document>
 
-                {/* Extracted Structured Tables on Active Page */}
-                {pdfPageTables.length > 0 && (
-                  <div className="w-full space-y-2">
-                    <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[var(--color-cyan)]">
-                      <TableIcon className="h-3 w-3" strokeWidth={1.5} />
-                      <span>Extracted Tables (Page {currentPage})</span>
+                          {/* Bounding-Box Signal Vermilion Overlay (when coordinates exist) */}
+                          {isCitedPage && citedBBoxes.length > 0 && (
+                            <div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0"
+                            >
+                              {citedBBoxes.map((box, idx) => (
+                                <div
+                                  key={`bbox-${idx}`}
+                                  className="absolute rounded-[2px] border border-[#F25C2A] bg-[#F25C2A]/20"
+                                  style={{
+                                    left: `${box.x}%`,
+                                    top: `${box.y}%`,
+                                    width: `${box.width}%`,
+                                    height: `${box.height}%`,
+                                  }}
+                                />
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div
+                          style={{ width: slotWidth, height: slotHeight }}
+                          className="flex flex-col items-center justify-center gap-1 border border-[var(--color-border)] bg-[var(--color-bg-surface)]/80 font-mono text-[11px] text-[var(--color-ink-secondary)]"
+                        >
+                          <span>Page {pageNum}</span>
+                          {isCitedPage && (
+                            <span className="text-[10px] text-[var(--color-accent)]">
+                              Cited
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      <span
+                        className={`font-mono text-[10px] ${
+                          isCitedPage
+                            ? 'text-[var(--color-accent)]'
+                            : pageNum === currentPage
+                              ? 'text-[var(--color-cyan)]'
+                              : 'text-[var(--color-ink-secondary)]'
+                        }`}
+                      >
+                        Page {pageNum}
+                        {isCitedPage ? ' · Cited' : ''}
+                      </span>
                     </div>
-                    {pdfPageTables.map((tbl, idx) => (
-                      <ExtractedTable
-                        key={`pdf-tbl-${idx}`}
-                        headers={tbl.headers}
-                        rows={tbl.rows}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
+                  );
+                })}
+              </Document>
             ) : null}
           </div>
+
+          {/* Extracted Structured Tables on Active Page */}
+          {!isNonPdf && activeDocState?.url && pdfPageTables.length > 0 && (
+            <div className="shrink-0 max-h-44 overflow-y-auto border-t border-[var(--color-border)] surface-paper p-3 space-y-2">
+              <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[var(--color-cyan)]">
+                <TableIcon className="h-3 w-3" strokeWidth={1.5} />
+                <span>Extracted Tables (Page {currentPage})</span>
+              </div>
+              {pdfPageTables.map((tbl, idx) => (
+                <ExtractedTable
+                  key={`pdf-tbl-${idx}`}
+                  headers={tbl.headers}
+                  rows={tbl.rows}
+                />
+              ))}
+            </div>
+          )}
         </div>
       )}
 

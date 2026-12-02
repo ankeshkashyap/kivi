@@ -18,7 +18,10 @@ RAG_SYSTEM_INSTRUCTION = (
     "<evidence> text.\n"
     "3. Clearly distinguish facts directly stated in the sources from any "
     "careful synthesis.\n"
-    "4. Cite source document titles and page numbers when present.\n"
+    "4. Cite supporting sources inline using ONLY numeric bracket markers like [1] or [2] "
+    'matching each <evidence index="N"> block. Never write parenthetical filename or '
+    'page citations such as ("file.pdf", page 10) or (Source: "file.pdf", page 10) '
+    "in prose.\n"
     "5. If the <evidence> blocks are empty or do not contain enough information "
     "to answer, explicitly state that the available sources do not contain "
     "sufficient information rather than guessing."

@@ -59,6 +59,16 @@ function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === 'AbortError';
 }
 
+function sortConversationsRecentFirst(
+  list: ConversationResponse[],
+): ConversationResponse[] {
+  return [...list].sort((a, b) => {
+    const ta = Date.parse(a.updated_at ?? a.created_at) || 0;
+    const tb = Date.parse(b.updated_at ?? b.created_at) || 0;
+    return tb - ta;
+  });
+}
+
 export function ChatPanel() {
   const {
     activeWorkspaceId,
@@ -99,6 +109,7 @@ export function ChatPanel() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const feedContainerRef = useRef<HTMLDivElement | null>(null);
   const feedEndRef = useRef<HTMLDivElement | null>(null);
   const sendAbortRef = useRef<AbortController | null>(null);
   const csvTurnCounterRef = useRef<number>(0);
@@ -130,13 +141,14 @@ export function ChatPanel() {
     ])
       .then(([convs, docs, csvs]) => {
         if (controller.signal.aborted) return;
-        setConversations(convs);
-        const firstId = convs[0]?.id ?? null;
+        const sorted = sortConversationsRecentFirst(convs);
+        setConversations(sorted);
+        const firstId = sorted[0]?.id ?? null;
         if (firstId) {
           setLoadingMessages(true);
         }
         setActiveConversationId((prev) =>
-          prev && convs.some((c) => c.id === prev) ? prev : firstId,
+          prev && sorted.some((c) => c.id === prev) ? prev : firstId,
         );
         if (docs !== null) {
           setDocCount(docs.length);
@@ -239,10 +251,25 @@ export function ChatPanel() {
     };
   }, []);
 
-  // Scroll to bottom when feed or pending bubble updates
+  // Scroll to bottom when opening/switching threads or when feed/pending updates
   useEffect(() => {
-    feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [feedItems.length, pendingQuestion, sending]);
+    if (loadingMessages) return;
+    const raf = requestAnimationFrame(() => {
+      const container = feedContainerRef.current;
+      if (container) {
+        container.scrollTop = container.scrollHeight;
+      } else {
+        feedEndRef.current?.scrollIntoView({ block: 'end' });
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [
+    activeConversationId,
+    loadingMessages,
+    feedItems.length,
+    pendingQuestion,
+    sending,
+  ]);
 
   // Close conversation dropdown on outside click or Escape
   useEffect(() => {
@@ -438,17 +465,21 @@ export function ChatPanel() {
       setDraft('');
 
       setConversations((prev) =>
-        prev.map((c) =>
-          c.id === targetConversationId && c.title === 'New Conversation'
-            ? {
-                ...c,
-                title:
-                  question.length <= 80
-                    ? question
-                    : `${question.slice(0, 77).trimEnd()}...`,
-                updated_at: hydratedAssistant.created_at,
-              }
-            : c,
+        sortConversationsRecentFirst(
+          prev.map((c) =>
+            c.id === targetConversationId
+              ? {
+                  ...c,
+                  title:
+                    c.title === 'New Conversation'
+                      ? question.length <= 80
+                        ? question
+                        : `${question.slice(0, 77).trimEnd()}...`
+                      : c.title,
+                  updated_at: hydratedAssistant.created_at,
+                }
+              : c,
+          ),
         ),
       );
     } catch (err: unknown) {
@@ -483,7 +514,7 @@ export function ChatPanel() {
   const csvBlocked = queryMode === 'csv' && !activeDataset;
 
   return (
-    <div className="flex flex-1 flex-col min-h-0 overflow-hidden">
+    <div className="flex flex-1 flex-col h-full min-h-0 overflow-hidden">
       {/* Compact Top Conversation Bar */}
       <div className="h-11 px-4 border-b border-[var(--color-border)] surface-paper flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -640,7 +671,10 @@ export function ChatPanel() {
       </div>
 
       {/* Scrollable Message & Analytical Feed */}
-      <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5">
+      <div
+        ref={feedContainerRef}
+        className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5"
+      >
         <div className="mx-auto max-w-3xl space-y-5">
           {loadingMessages ? (
             <div className="py-12 flex items-center justify-center gap-2 font-mono text-xs text-[var(--color-ink-secondary)]">

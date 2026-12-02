@@ -14,10 +14,13 @@ export interface WorkspaceContextValue {
   activeWorkspace: WorkspaceResponse | null;
   selectedSource: SelectedSource;
   selectedCitation: CitationResponse | null;
+  isSourcesOpen: boolean;
   isEvidenceOpen: boolean;
   setActiveWorkspaceId: (workspaceId: string | null) => void;
   setSelectedSource: (source: SelectedSource) => void;
   selectCitation: (citation: CitationResponse | null) => void;
+  toggleSources: () => void;
+  setSourcesOpen: (open: boolean) => void;
   toggleEvidence: () => void;
   setEvidenceOpen: (open: boolean) => void;
   refreshWorkspaces: () => Promise<void>;

@@ -11,6 +11,149 @@ from typing import Any, Mapping, Sequence
 from generation.context import RAG_SYSTEM_INSTRUCTION
 
 _FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
+_CODE_SPAN_RE = re.compile(r"(```[\s\S]*?```|`[^`\n]+`)")
+_PAREN_RE = re.compile(r"\(([^()\n]+)\)")
+
+
+def _resolve_parenthetical_indices(
+    title: str,
+    pages_raw: str | None,
+    verified_citations: Sequence[VerifiedCitation],
+    retrieved_chunks: Sequence[Any],
+    document_titles: Mapping[uuid.UUID | str, str],
+) -> list[int]:
+    """Map a parenthetical (filename, page) reference to 1-based evidence indices."""
+    norm_title = title.strip().lower()
+    pages: list[int] = []
+    if pages_raw:
+        pages = [int(n) for n in re.findall(r"\d+", pages_raw)]
+
+    indices: list[int] = []
+    seen_idx: set[int] = set()
+
+    def _add(idx: int) -> None:
+        if idx not in seen_idx:
+            seen_idx.add(idx)
+            indices.append(idx)
+
+    if pages:
+        for page_num in pages:
+            matched = next(
+                (
+                    c.evidence_index
+                    for c in verified_citations
+                    if c.document_title.strip().lower() == norm_title
+                    and c.page_number == page_num
+                ),
+                None,
+            )
+            if matched is None:
+                for idx, chunk in enumerate(retrieved_chunks, start=1):
+                    doc_id = getattr(chunk, "document_id", None)
+                    c_title = (
+                        document_titles.get(doc_id)
+                        or document_titles.get(str(doc_id))
+                        or ""
+                    )
+                    if (
+                        str(c_title).strip().lower() == norm_title
+                        and getattr(chunk, "page_number", None) == page_num
+                    ):
+                        matched = idx
+                        break
+            if matched is not None:
+                _add(matched)
+        return indices
+
+    for c in verified_citations:
+        if c.document_title.strip().lower() == norm_title:
+            _add(c.evidence_index)
+            break
+    if not indices:
+        for idx, chunk in enumerate(retrieved_chunks, start=1):
+            doc_id = getattr(chunk, "document_id", None)
+            c_title = (
+                document_titles.get(doc_id)
+                or document_titles.get(str(doc_id))
+                or ""
+            )
+            if str(c_title).strip().lower() == norm_title:
+                _add(idx)
+                break
+    return indices
+
+
+def normalize_parenthetical_citations(
+    answer: str,
+    retrieved_chunks: Sequence[Any],
+    document_titles: Mapping[uuid.UUID | str, str],
+    verified_citations: Sequence[VerifiedCitation],
+) -> str:
+    """Replace or strip parenthetical (filename, page) citations outside code blocks."""
+    titles = sorted(
+        {
+            *(str(t).strip() for t in document_titles.values() if str(t).strip()),
+            *(c.document_title.strip() for c in verified_citations if c.document_title.strip()),
+        },
+        key=len,
+        reverse=True,
+    )
+    if not titles or "(" not in answer:
+        return answer
+
+    escaped = "|".join(re.escape(t) for t in titles)
+    inner_re = re.compile(
+        rf"^\s*(?:sources?\s*:\s*)?[\"'“]?({escaped})[\"'”]?"
+        rf"(?:\s*,\s*(?:pages?|pp?\.?)\s*([0-9][0-9,\s–-]*))?\s*$",
+        re.IGNORECASE,
+    )
+
+    def _clean_segment(seg: str) -> str:
+        def _replace(match: re.Match[str]) -> str:
+            inner_match = inner_re.match(match.group(1))
+            if not inner_match:
+                return match.group(0)
+
+            matched_title = inner_match.group(1)
+            pages_raw = inner_match.group(2)
+            indices = _resolve_parenthetical_indices(
+                matched_title,
+                pages_raw,
+                verified_citations,
+                retrieved_chunks,
+                document_titles,
+            )
+            if not indices:
+                return ""
+
+            before = seg[: match.start()]
+            after = seg[match.end() :]
+            adjacent_before = re.search(r"\[(\d+)\]\s*$", before)
+            adjacent_after = re.match(r"^\s*\[(\d+)\]", after)
+            adjacent_nums = {
+                int(m.group(1))
+                for m in (adjacent_before, adjacent_after)
+                if m is not None
+            }
+            remaining = [idx for idx in indices if idx not in adjacent_nums]
+            if not remaining:
+                return ""
+            return " ".join(f"[{idx}]" for idx in remaining)
+
+        cleaned = _PAREN_RE.sub(_replace, seg)
+        # Collapse duplicate adjacent identical markers like "[1] [1]"
+        cleaned = re.sub(r"(\[\d+\])(?:\s*\1)+", r"\1", cleaned)
+        # Clean stray spaces before punctuation and collapse horizontal runs
+        cleaned = re.sub(r"[ \t]+([.,;:!?])", r"\1", cleaned)
+        cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+        return cleaned
+
+    parts = _CODE_SPAN_RE.split(answer)
+    out = [
+        part if i % 2 == 1 else _clean_segment(part)
+        for i, part in enumerate(parts)
+    ]
+    return "".join(out).strip()
 
 CITATION_RESPONSE_SCHEMA: dict[str, Any] = {
     "type": "OBJECT",
@@ -36,8 +179,10 @@ CITATION_SYSTEM_INSTRUCTION = (
     f"{RAG_SYSTEM_INSTRUCTION}\n\n"
     "Output format (strict JSON):\n"
     "- Return a JSON object with keys: `answer`, `insufficient_evidence`, `citations`.\n"
-    "- In `answer`, cite supporting passages inline using [1], [2], etc. matching "
-    'each `<evidence index="N">` block.\n'
+    "- In `answer`, cite supporting passages inline using ONLY numeric bracket markers "
+    'like [1], [2] matching each `<evidence index="N">` block. Never include '
+    'parenthetical source filenames or page numbers (e.g., ("doc.pdf", page 5) or '
+    '(Source: "doc.pdf", page 5)) in `answer`.\n'
     "- In `citations`, include one entry per cited passage with `evidence_index` "
     "(integer N) and `quote` (a concise verbatim excerpt from that block).\n"
     "- If `<evidence>` is empty or insufficient, set `insufficient_evidence` to "
@@ -152,8 +297,15 @@ def parse_and_verify_citations(
             )
         )
 
-    return StructuredAnswer(
+    normalized_answer = normalize_parenthetical_citations(
         answer=answer_text,
+        retrieved_chunks=retrieved_chunks,
+        document_titles=document_titles,
+        verified_citations=verified,
+    )
+
+    return StructuredAnswer(
+        answer=normalized_answer,
         insufficient_evidence=insufficient,
         citations=verified,
     )

@@ -152,3 +152,39 @@ def test_parse_and_verify_citations_fenced_insufficient_and_malformed_fallback()
     assert fallback.answer == malformed
     assert fallback.insufficient_evidence is False
     assert fallback.citations == []
+
+
+def test_parse_and_verify_citations_normalizes_parenthetical_citations():
+    """Replaces or strips parenthetical (filename, page) text while preserving prose parens and code."""
+    d1 = uuid.uuid4()
+    c1, c2 = uuid.uuid4(), uuid.uuid4()
+    chunks = [
+        _chunk(d1, c1, "Alpha finding on page 17.", page=17),
+        _chunk(d1, c2, "Beta finding on page 10.", page=10),
+    ]
+    titles = {d1: "pdnc co3-4.pdf"}
+
+    raw = json.dumps(
+        {
+            "answer": (
+                'First claim [1] ("pdnc co3-4.pdf", page 17). '
+                'Second claim (Source: "pdnc co3-4.pdf", page 10). '
+                "Normal prose (e.g., neural networks) stays intact, "
+                'and code `("pdnc co3-4.pdf", page 17)` is untouched.'
+            ),
+            "insufficient_evidence": False,
+            "citations": [
+                {"evidence_index": 1, "quote": "Alpha finding on page 17."},
+                {"evidence_index": 2, "quote": "Beta finding on page 10."},
+            ],
+        }
+    )
+
+    parsed = parse_and_verify_citations(raw, chunks, titles)
+    assert parsed.answer == (
+        "First claim [1]. "
+        "Second claim [2]. "
+        "Normal prose (e.g., neural networks) stays intact, "
+        'and code `("pdnc co3-4.pdf", page 17)` is untouched.'
+    )
+    assert "Never write parenthetical" in CITATION_SYSTEM_INSTRUCTION

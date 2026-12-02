@@ -144,3 +144,38 @@ body,
   border-radius: 2px;
   color: transparent;
 }
+
+/* Custom Dark Obsidian Scrollbars (3-color triad: Basalt, Cyan, Signal Vermilion) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #2f353b #0a0b0c;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: #0a0b0c;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: #282d33;
+  border-radius: 3px;
+  border: 1px solid rgba(103, 167, 172, 0.22);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(26, 225, 232, 0.55);
+  border-color: rgba(26, 225, 232, 0.8);
+}
+
+*::-webkit-scrollbar-thumb:active {
+  background-color: #f25c2a;
+  border-color: #f67347;
+}
+
+*::-webkit-scrollbar-corner {
+  background: #0a0b0c;
+}
