@@ -1,64 +1,68 @@
 @import "tailwindcss";
 
 /*
- * Kivi Three-Layer Design Token Architecture
- * Primitive (raw palette) -> Semantic (purpose aliases) -> Component (surface/control tokens)
+ * Kivi Three-Layer Design Token Architecture — Physical Surface + 3-Color Triad
+ * Color 1 (Dark Neutral): Basalt Black (#0A0B0C / #121416)
+ * Color 2 (Light Subject & Type): Cyan Family (#1AE1E8, #C4F9FB, #A8E6EA, #67A7AC)
+ * Color 3 (Triadic Accent, 167 deg): Signal Vermilion (#F25C2A)
  */
 
 :root {
   /* Layer 1: Primitive Tokens */
-  --kivi-stone-50: #f7f7f5;
-  --kivi-stone-100: #efefec;
-  --kivi-stone-200: #e4e4e0;
-  --kivi-stone-300: #d1d1cb;
-  --kivi-white: #ffffff;
+  --kivi-basalt-950: #0a0b0c;
+  --kivi-basalt-900: #121416;
+  --kivi-basalt-850: #16181a;
+  --kivi-basalt-800: #1d2023;
 
-  --kivi-zinc-900: #18181b;
-  --kivi-zinc-700: #3f3f46;
-  --kivi-zinc-500: #71717a;
-  --kivi-zinc-400: #a1a1aa;
+  --kivi-cyan-100: #c4f9fb;
+  --kivi-cyan-200: #a8e6ea;
+  --kivi-cyan-400: #67a7ac;
+  --kivi-cyan-500: #1ae1e8;
 
-  --kivi-emerald-900: #164436;
-  --kivi-emerald-800: #1f5e4b;
-  --kivi-emerald-700: #28745d;
-  --kivi-emerald-100: #e6f2ee;
+  --kivi-vermilion-400: #f67347;
+  --kivi-vermilion-500: #f25c2a;
+  --kivi-vermilion-600: #d94c1d;
+  --kivi-vermilion-tint: rgba(242, 92, 42, 0.14);
+  --kivi-vermilion-border: rgba(242, 92, 42, 0.5);
 
-  --kivi-amber-700: #b45309;
-  --kivi-amber-100: #fef3c7;
-
-  --kivi-red-700: #b91c1c;
-  --kivi-red-100: #fee2e2;
+  --kivi-hairline: rgba(103, 167, 172, 0.2);
+  --kivi-hairline-strong: rgba(26, 225, 232, 0.42);
+  --kivi-bevel-highlight: rgba(196, 249, 251, 0.11);
 
   /* Layer 2: Semantic Tokens */
-  --color-bg-canvas: var(--kivi-stone-50);
-  --color-bg-surface: var(--kivi-white);
-  --color-bg-subtle: var(--kivi-stone-100);
-  --color-border: var(--kivi-stone-200);
-  --color-border-strong: var(--kivi-stone-300);
+  --color-bg-canvas: var(--kivi-basalt-950);
+  --color-bg-surface: var(--kivi-basalt-900);
+  --color-bg-elevated: var(--kivi-basalt-850);
+  --color-bg-subtle: var(--kivi-basalt-800);
+  --color-border: var(--kivi-hairline);
+  --color-border-strong: var(--kivi-hairline-strong);
 
-  --color-ink-primary: var(--kivi-zinc-900);
-  --color-ink-secondary: var(--kivi-zinc-700);
-  --color-ink-muted: var(--kivi-zinc-500);
+  --color-ink-display: var(--kivi-cyan-100);
+  --color-ink-primary: var(--kivi-cyan-200);
+  --color-ink-secondary: var(--kivi-cyan-400);
+  --color-ink-muted: var(--kivi-cyan-400);
 
-  --color-accent: var(--kivi-emerald-800);
-  --color-accent-hover: var(--kivi-emerald-900);
-  --color-accent-soft: var(--kivi-emerald-100);
-  --color-accent-ink: var(--kivi-white);
+  --color-cyan: var(--kivi-cyan-500);
+  --color-accent: var(--kivi-vermilion-500);
+  --color-accent-hover: var(--kivi-vermilion-400);
+  --color-accent-pressed: var(--kivi-vermilion-600);
+  --color-accent-soft: var(--kivi-vermilion-tint);
+  --color-accent-border: var(--kivi-vermilion-border);
+  --color-accent-ink: var(--kivi-basalt-950);
 
-  --color-warning: var(--kivi-amber-700);
-  --color-warning-soft: var(--kivi-amber-100);
-  --color-danger: var(--kivi-red-700);
-  --color-danger-soft: var(--kivi-red-100);
+  --color-danger: var(--kivi-vermilion-500);
+  --color-danger-soft: var(--kivi-vermilion-tint);
 
-  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "Instrument Serif", Georgia, serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   /* Layer 3: Component Tokens */
-  --nav-height: 48px;
-  --panel-radius: 8px;
-  --control-radius: 6px;
+  --nav-height: 52px;
+  --panel-radius: 4px;
+  --control-radius: 3px;
   --panel-border: 1px solid var(--color-border);
-  --panel-shadow: 0 1px 2px rgba(24, 24, 27, 0.04);
+  --panel-shadow: 0 20px 56px rgba(0, 0, 0, 0.68);
   --btn-primary-bg: var(--color-accent);
   --btn-primary-bg-hover: var(--color-accent-hover);
   --btn-primary-fg: var(--color-accent-ink);
@@ -67,18 +71,25 @@
 @theme inline {
   --color-canvas: var(--color-bg-canvas);
   --color-surface: var(--color-bg-surface);
+  --color-elevated: var(--color-bg-elevated);
   --color-subtle: var(--color-bg-subtle);
   --color-line: var(--color-border);
+  --color-ink-display: var(--color-ink-display);
   --color-ink: var(--color-ink-primary);
-  --color-ink-muted: var(--color-ink-muted);
-  --color-emerald: var(--color-accent);
-  --color-amber: var(--color-warning);
+  --color-ink-secondary: var(--color-ink-secondary);
+  --color-cyan: var(--color-cyan);
+  --color-vermilion: var(--color-accent);
   --font-sans: var(--font-sans);
+  --font-serif: var(--font-serif);
   --font-mono: var(--font-mono);
 }
 
 * {
   box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
 }
 
 html,
@@ -92,4 +103,36 @@ body,
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* Physical Material Surfaces (no CSS linear/radial gradients) */
+.surface-concrete {
+  background-color: var(--kivi-basalt-950);
+  background-image: url("/textures/concrete-dark.png");
+  background-repeat: repeat;
+  background-size: 512px 512px;
+}
+
+.surface-paper {
+  background-color: var(--kivi-basalt-900);
+  background-image: url("/textures/paper-charcoal.png");
+  background-repeat: repeat;
+  background-size: 512px 512px;
+  box-shadow:
+    inset 0 1px 0 var(--kivi-bevel-highlight),
+    inset 0 -1px 0 rgba(10, 11, 12, 0.85);
+}
+
+.surface-smoked-glass {
+  background-color: rgba(12, 14, 16, 0.74);
+  background-image: url("/textures/paper-charcoal.png");
+  background-repeat: repeat;
+  background-size: 512px 512px;
+  background-blend-mode: soft-light;
+  backdrop-filter: blur(18px) saturate(110%);
+  -webkit-backdrop-filter: blur(18px) saturate(110%);
+  border-color: rgba(196, 249, 251, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(196, 249, 251, 0.12),
+    0 20px 56px rgba(0, 0, 0, 0.68);
 }
