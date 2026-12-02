@@ -4,11 +4,9 @@ import {
   Check,
   ChevronDown,
   Database,
-  FileSearch,
   FileText,
   FolderPlus,
   LogOut,
-  MessageSquare,
   PanelRight,
   Plus,
   RefreshCw,
@@ -19,7 +17,9 @@ import { useAuth } from '../hooks/useAuth';
 import { useWorkspace } from '../hooks/useWorkspace';
 import { ApiError } from '../lib/api';
 import type { WorkspaceResponse } from '../types/api';
+import { ChatPanel } from './ChatPanel';
 import { DocumentExplorer } from './DocumentExplorer';
+import { EvidenceViewer } from './EvidenceViewer';
 
 type MobilePane = 'sources' | 'research' | 'evidence';
 
@@ -487,7 +487,7 @@ export function WorkspaceLayout() {
                 mobilePane === 'research' ? 'flex' : 'hidden'
               } lg:flex flex-1 min-w-0 flex-col surface-concrete min-h-0 overflow-hidden`}
             >
-              <div className="px-5 py-3 border-b border-[var(--color-border)] surface-paper flex items-center justify-between gap-4 shrink-0">
+              <div className="px-5 py-2.5 border-b border-[var(--color-border)] surface-paper flex items-center justify-between gap-4 shrink-0">
                 <div className="min-w-0">
                   <h1 className="text-sm font-medium text-[var(--color-ink-display)] truncate">
                     {activeWorkspace?.name}
@@ -510,38 +510,13 @@ export function WorkspaceLayout() {
                       <span>{selectedSource.kind}</span>
                     </span>
                   )}
-                  <span className="font-mono text-[11px] text-[var(--color-ink-secondary)]">
-                    Day 13 Ready
-                  </span>
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-6 flex items-center justify-center">
-                <div className="w-full max-w-xl rounded-[var(--panel-radius)] border border-[var(--color-border)] surface-paper p-6 space-y-3">
-                  <div className="flex items-center gap-2 font-mono text-xs text-[var(--color-cyan)]">
-                    <MessageSquare
-                      className="h-4 w-4 text-[var(--color-accent)]"
-                      strokeWidth={1.5}
-                    />
-                    <span>Evidence-Grounded Research &amp; CSV Analytics</span>
-                  </div>
-                  <p className="text-sm leading-relaxed text-[var(--color-ink-primary)]">
-                    Active workspace{' '}
-                    <span className="font-medium text-[var(--color-ink-display)]">
-                      {activeWorkspace?.name}
-                    </span>{' '}
-                    is ready. Grounded hybrid RAG conversation with inline{' '}
-                    <code className="font-mono text-xs text-[var(--color-cyan)]">
-                      [N]
-                    </code>{' '}
-                    citations and interactive DuckDB CSV chart cards wire here
-                    on Day 13.
-                  </p>
-                </div>
-              </div>
+              <ChatPanel key={activeWorkspaceId ?? 'none'} />
             </main>
 
-            {/* Right Pane: Collapsible Evidence Viewer Frame */}
+            {/* Right Pane: Collapsible Evidence Viewer */}
             <aside
               aria-label="Evidence viewer"
               className={`${
@@ -552,38 +527,7 @@ export function WorkspaceLayout() {
                     : 'hidden'
               } flex-col w-full lg:w-[340px] xl:w-[380px] shrink-0 border-l border-[var(--color-border)] surface-paper min-h-0 overflow-hidden`}
             >
-              <div className="h-10 px-4 border-b border-[var(--color-border)] flex items-center justify-between shrink-0">
-                <div className="flex items-center gap-2">
-                  <FileSearch
-                    className="h-3.5 w-3.5 text-[var(--color-cyan)]"
-                    strokeWidth={1.5}
-                  />
-                  <h2 className="text-xs font-medium tracking-wide uppercase text-[var(--color-ink-display)]">
-                    Evidence
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={toggleEvidence}
-                  aria-label="Collapse evidence viewer"
-                  className="hidden lg:inline-flex p-1 rounded-[2px] text-[var(--color-ink-secondary)] hover:text-[var(--color-ink-display)] transition-colors duration-150"
-                >
-                  <X className="h-3.5 w-3.5" strokeWidth={1.5} />
-                </button>
-              </div>
-
-              <div className="flex-1 overflow-y-auto p-4">
-                <div className="rounded-[var(--panel-radius)] border border-[var(--color-border)] bg-[var(--color-bg-canvas)]/70 p-3.5 space-y-2">
-                  <p className="font-mono text-[11px] text-[var(--color-cyan)]">
-                    Evidence Viewer Slot (Day 14)
-                  </p>
-                  <p className="text-xs leading-relaxed text-[var(--color-ink-secondary)]">
-                    Clicking any verified inline citation will open the source
-                    passage, bounding page preview, or visual asset directly
-                    in this panel.
-                  </p>
-                </div>
-              </div>
+              <EvidenceViewer key={activeWorkspaceId ?? 'none'} />
             </aside>
           </div>
         </div>
