@@ -67,12 +67,17 @@ class Settings:
             os.getenv("MULTI_QUERY_MAX_VARIATIONS", "3")
         )
         self.gemini_timeout_seconds: float = float(
-            os.getenv("GEMINI_TIMEOUT_SECONDS", "10.0")
+            os.getenv("GEMINI_TIMEOUT_SECONDS", "45.0")
         )
+        self.gemini_fallback_models: str = os.getenv(
+            "GEMINI_FALLBACK_MODELS",
+            "gemini-3.1-flash-lite,gemini-3.6-flash,gemini-3.8-flash",
+        )
+        self.gemini_max_retries: int = int(os.getenv("GEMINI_MAX_RETRIES", "2"))
 
         # Answer generation & conversational memory
         self.gemini_generation_model: str = os.getenv(
-            "GEMINI_GENERATION_MODEL", "gemini-3.8-flash"
+            "GEMINI_GENERATION_MODEL", "gemini-3.5-flash-lite"
         )
         self.conversation_history_limit: int = int(
             os.getenv("CONVERSATION_HISTORY_LIMIT", "6")
@@ -88,7 +93,7 @@ class Settings:
             in {"1", "true", "yes", "on"}
         )
         self.gemini_vision_model: str = os.getenv(
-            "GEMINI_VISION_MODEL", "gemini-3.8-flash"
+            "GEMINI_VISION_MODEL", "gemini-3.5-flash-lite"
         )
         self.vision_max_batch_size: int = int(
             os.getenv("VISION_MAX_BATCH_SIZE", "4")
@@ -140,6 +145,24 @@ class Settings:
             raise ValueError("MULTI_QUERY_MAX_VARIATIONS must be between 1 and 5.")
         if self.gemini_timeout_seconds <= 0:
             raise ValueError("GEMINI_TIMEOUT_SECONDS must be > 0.")
+        if self.gemini_max_retries < 0:
+            raise ValueError("GEMINI_MAX_RETRIES must be >= 0.")
+
+    def get_gemini_fallback_models(
+        self, primary_model: str | None = None
+    ) -> list[str]:
+        """Return deduplicated fallback models excluding ``primary_model``."""
+        primary_norm = (primary_model or "").strip().lower()
+        seen: set[str] = {primary_norm} if primary_norm else set()
+        models: list[str] = []
+        for raw in self.gemini_fallback_models.split(","):
+            candidate = raw.strip()
+            key = candidate.lower()
+            if not candidate or key in seen:
+                continue
+            seen.add(key)
+            models.append(candidate)
+        return models
 
     def validate_generation_config(self) -> None:
         """Ensure generation and conversational memory parameters are valid."""

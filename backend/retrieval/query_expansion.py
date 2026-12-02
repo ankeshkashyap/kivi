@@ -9,10 +9,10 @@ import re
 import httpx
 
 from config import settings
+from generation.llm_client import LLMError, post_gemini_with_retry
 
 logger = logging.getLogger(__name__)
 
-_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 _FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 _BULLET_RE = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s*")
 
@@ -66,7 +66,6 @@ def expand_query(
         return ([normalized], False)
 
     model = settings.gemini_expansion_model.strip()
-    url = f"{_GEMINI_BASE_URL}/{model}:generateContent"
     payload = {
         "contents": [
             {
@@ -87,26 +86,16 @@ def expand_query(
     }
 
     try:
-        response = httpx.post(
-            url,
-            headers={
-                "x-goog-api-key": api_key,
-                "Content-Type": "application/json",
-            },
-            json=payload,
-            timeout=settings.gemini_timeout_seconds,
+        response, _used_model = post_gemini_with_retry(
+            model,
+            payload,
+            api_key=api_key,
+            post_fn=httpx.post,
         )
-    except httpx.HTTPError as exc:
+    except LLMError as exc:
         logger.warning(
-            "Gemini query expansion request failed (%s); falling back to original query.",
-            type(exc).__name__,
-        )
-        return ([normalized], False)
-
-    if response.status_code != 200:
-        logger.warning(
-            "Gemini query expansion returned HTTP %s; falling back to original query.",
-            response.status_code,
+            "Gemini query expansion failed (%s); falling back to original query.",
+            exc,
         )
         return ([normalized], False)
 

@@ -43,7 +43,7 @@ def test_settings_generation_defaults_and_validation(monkeypatch: pytest.MonkeyP
         monkeypatch.delenv(key, raising=False)
 
     cfg = Settings()
-    assert cfg.gemini_generation_model == "gemini-3.8-flash"
+    assert cfg.gemini_generation_model == "gemini-3.5-flash-lite"
     assert cfg.conversation_history_limit == 6
     assert cfg.rag_context_max_chars == 12000
     assert cfg.rag_default_top_k == 5

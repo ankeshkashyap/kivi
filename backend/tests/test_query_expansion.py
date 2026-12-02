@@ -34,7 +34,7 @@ def test_settings_expansion_defaults_and_validation(monkeypatch: pytest.MonkeyPa
     assert cfg.gemini_api_key == ""
     assert cfg.gemini_expansion_model == "gemini-3.5-flash-lite"
     assert cfg.multi_query_max_variations == 3
-    assert cfg.gemini_timeout_seconds == 10.0
+    assert cfg.gemini_timeout_seconds == 45.0
 
     for model, max_var, timeout in [
         ("   ", "3", "10.0"),
@@ -130,6 +130,7 @@ def test_expand_query_http_error_falls_back(
 ):
     """HTTP 429 and 5xx responses fall back cleanly to ([query], False)."""
     monkeypatch.setattr(settings, "gemini_api_key", "test-secret-key")
+    monkeypatch.setattr("generation.llm_client.time.sleep", lambda _: None)
     monkeypatch.setattr(
         "retrieval.query_expansion.httpx.post",
         MagicMock(return_value=_gemini_response("", status_code=status_code)),
@@ -151,6 +152,7 @@ def test_expand_query_timeout_and_network_error_fall_back(
 ):
     """Timeouts and network errors fall back cleanly without raising."""
     monkeypatch.setattr(settings, "gemini_api_key", "test-secret-key")
+    monkeypatch.setattr("generation.llm_client.time.sleep", lambda _: None)
     monkeypatch.setattr(
         "retrieval.query_expansion.httpx.post",
         MagicMock(side_effect=exc),

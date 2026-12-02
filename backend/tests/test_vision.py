@@ -48,7 +48,7 @@ def test_settings_vision_defaults_and_validation(monkeypatch: pytest.MonkeyPatch
 
     cfg = Settings()
     assert cfg.enable_vision_interpretation is False
-    assert cfg.gemini_vision_model == "gemini-3.8-flash"
+    assert cfg.gemini_vision_model == "gemini-3.5-flash-lite"
     assert cfg.vision_max_batch_size == 4
 
     for model, batch in [("   ", "4"), ("gemini-3.8-flash", "0"), ("gemini-3.8-flash", "17")]:
@@ -122,7 +122,10 @@ def test_describe_visuals_graceful_fallbacks(monkeypatch: pytest.MonkeyPatch):
     assert describe_visuals_batched([vis]) == {}
 
     monkeypatch.setattr(settings, "gemini_api_key", "secret-key")
-    # 429 stops batching immediately
+    monkeypatch.setattr(settings, "gemini_max_retries", 0)
+    monkeypatch.setattr(settings, "gemini_fallback_models", "")
+    monkeypatch.setattr("generation.llm_client.time.sleep", lambda _: None)
+    # 429 stops batching immediately after retries/fallbacks exhaust
     r429 = MagicMock(status_code=429)
     mock_429 = MagicMock(return_value=r429)
     monkeypatch.setattr("ingestion.vision.httpx.post", mock_429)

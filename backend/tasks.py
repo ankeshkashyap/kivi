@@ -10,6 +10,7 @@ from sqlalchemy import delete, select
 from celery_app import celery_app
 from config import settings
 from database import SessionLocal as DefaultSessionLocal
+from generation.llm_client import LLMRateLimitError, LLMUnavailableError
 from ingestion.chunker import chunk_parsed_units
 from ingestion.embeddings import EmbeddingError, embed_texts
 from ingestion.multimodal import ExtractedVisual, extract_pdf_multimodal
@@ -42,8 +43,8 @@ def _sanitize_error_message(exc: Exception) -> str:
     return "Document processing failed due to an internal error."
 
 
-@celery_app.task(name="process_document_task")
-def process_document_task(job_id: str) -> None:
+@celery_app.task(name="process_document_task", bind=True, max_retries=4)
+def process_document_task(self, job_id: str) -> None:
     """Parse a workspace document, chunk text with provenance, and persist chunks."""
     db = SessionLocal()
     parsed_job_id: uuid.UUID | None = None
@@ -104,6 +105,7 @@ def process_document_task(job_id: str) -> None:
                             uncached_images,
                             model_name=vision_model,
                             max_batch_size=settings.vision_max_batch_size,
+                            raise_on_transient=True,
                         )
                         for content_hash, desc in generated.items():
                             cached_by_hash[content_hash] = (desc, vision_model)
@@ -209,6 +211,18 @@ def process_document_task(job_id: str) -> None:
         job.error_message = None
         document.status = "completed"
         db.commit()
+    except (LLMRateLimitError, LLMUnavailableError) as exc:
+        db.rollback()
+        if parsed_job_id is not None:
+            job = db.get(IngestionJob, parsed_job_id)
+            if job is not None:
+                job.status = "retrying"
+                job.stage = "retrying"
+                job.error_message = None
+                db.commit()
+        retries = int(getattr(self.request, "retries", 0) or 0)
+        countdown = min(300, 15 * (2**retries))
+        raise self.retry(exc=exc, countdown=countdown)
     except Exception as exc:
         try:
             db.rollback()

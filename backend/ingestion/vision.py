@@ -13,11 +13,16 @@ import httpx
 from PIL import Image
 
 from config import settings
+from generation.llm_client import (
+    LLMError,
+    LLMRateLimitError,
+    LLMUnavailableError,
+    post_gemini_with_retry,
+)
 from ingestion.multimodal import ExtractedVisual
 
 logger = logging.getLogger(__name__)
 
-_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 _FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 
 _VISION_RESPONSE_SCHEMA: dict[str, Any] = {
@@ -58,6 +63,7 @@ def describe_visuals_batched(
     *,
     model_name: str | None = None,
     max_batch_size: int | None = None,
+    raise_on_transient: bool = False,
 ) -> dict[str, str]:
     """Generate concise search descriptions for image visuals via Gemini Vision.
 
@@ -81,7 +87,6 @@ def describe_visuals_batched(
         if max_batch_size is None
         else max(1, max_batch_size)
     )
-    url = f"{_GEMINI_BASE_URL}/{target_model}:generateContent"
 
     descriptions: dict[str, str] = {}
     for start in range(0, len(targets), batch_size):
@@ -117,32 +122,28 @@ def describe_visuals_batched(
         }
 
         try:
-            response = httpx.post(
-                url,
-                headers={
-                    "x-goog-api-key": api_key,
-                    "Content-Type": "application/json",
-                },
-                json=payload,
-                timeout=settings.gemini_timeout_seconds,
+            response, _used_model = post_gemini_with_retry(
+                target_model,
+                payload,
+                api_key=api_key,
+                post_fn=httpx.post,
             )
-        except httpx.HTTPError as exc:
-            logger.warning(
-                "Gemini Vision request failed (%s); continuing without remaining vision descriptions.",
-                type(exc).__name__,
-            )
-            continue
-
-        if response.status_code == 429:
+        except LLMRateLimitError:
+            if raise_on_transient:
+                raise
             logger.warning(
                 "Gemini Vision rate limit exceeded (HTTP 429); stopping vision batching."
             )
             break
-        if response.status_code != 200:
+        except LLMUnavailableError:
+            if raise_on_transient:
+                raise
             logger.warning(
-                "Gemini Vision returned HTTP %s; skipping batch.",
-                response.status_code,
+                "Gemini Vision temporarily unavailable; skipping batch."
             )
+            continue
+        except LLMError as exc:
+            logger.warning("Gemini Vision batch failed (%s); skipping batch.", exc)
             continue
 
         try:
