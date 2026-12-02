@@ -1,0 +1,206 @@
+{
+  "corpus": [
+    {
+      "chunk_id": "rag-01",
+      "document_title": "hybrid-rag-architecture.pdf",
+      "page_number": 1,
+      "content": "Kivi combines pgvector cosine similarity with PostgreSQL tsvector full-text search using Reciprocal Rank Fusion (RRF) with smoothing constant k=60."
+    },
+    {
+      "chunk_id": "rag-02",
+      "document_title": "hybrid-rag-architecture.pdf",
+      "page_number": 2,
+      "content": "Set PGVECTOR_HNSW_EF_SEARCH=64 in production when query recall drops on high-dimensional BGE-small-en-v1.5 384-dim embeddings."
+    },
+    {
+      "chunk_id": "rag-03",
+      "document_title": "hybrid-rag-architecture.pdf",
+      "page_number": 3,
+      "content": "After RRF merges dense and lexical candidate lists, the CPU cross-encoder ms-marco-MiniLM-L6-v2 re-scores the top 20 passages for final ordering."
+    },
+    {
+      "chunk_id": "rag-04",
+      "document_title": "hybrid-rag-architecture.pdf",
+      "page_number": 4,
+      "content": "Every generated claim must cite an inline bracket marker [N] mapped server-side to a real chunk_id inside the active workspace; fabricated IDs are stripped."
+    },
+    {
+      "chunk_id": "fin-01",
+      "document_title": "q4-financial-audit.pdf",
+      "page_number": 4,
+      "content": "Under ASC-606 deferred revenue recognition rules, annual enterprise subscriptions are amortized ratably over 12 billing periods."
+    },
+    {
+      "chunk_id": "fin-02",
+      "document_title": "q4-financial-audit.pdf",
+      "page_number": 7,
+      "content": "Cloud infrastructure expenditure fell by 38% year-over-year after migrating vector storage from managed SaaS endpoints to self-hosted pgvector."
+    },
+    {
+      "chunk_id": "fin-03",
+      "document_title": "q4-financial-audit.pdf",
+      "page_number": 9,
+      "content": "Net dollar retention reached 118.4% in Q4, driven by multi-seat expansion in regulated healthcare and legal compliance teams."
+    },
+    {
+      "chunk_id": "fin-04",
+      "document_title": "q4-financial-audit.pdf",
+      "page_number": 12,
+      "content": "Operating cash flow reserves cover 19 months of runway without raising external venture debt or diluting existing shareholders."
+    },
+    {
+      "chunk_id": "duck-01",
+      "document_title": "duckdb-sandbox-spec.md",
+      "page_number": 1,
+      "content": "CSV analytical queries never execute LLM-generated SQL or Python; the planner emits a typed AnalyticalPlan JSON validated against column schemas."
+    },
+    {
+      "chunk_id": "duck-02",
+      "document_title": "duckdb-sandbox-spec.md",
+      "page_number": 2,
+      "content": "DuckDB runs in-memory with memory_limit='256MB', threads=2, and enable_external_access=false to block local filesystem reads."
+    },
+    {
+      "chunk_id": "duck-03",
+      "document_title": "duckdb-sandbox-spec.md",
+      "page_number": 3,
+      "content": "Outlier detection uses the interquartile range (IQR) fence [Q1 - 1.5*IQR, Q3 + 1.5*IQR] on strictly numeric columns."
+    },
+    {
+      "chunk_id": "sec-01",
+      "document_title": "security-advisory-log.md",
+      "page_number": 1,
+      "content": "Advisory CVE-2026-4410 patched a ZIP-bomb decompression issue in OOXML parsers by enforcing a 50 MB uncompressed XML entry cap."
+    },
+    {
+      "chunk_id": "sec-02",
+      "document_title": "security-advisory-log.md",
+      "page_number": 2,
+      "content": "Path-traversal filenames such as ../../etc/passwd are stripped to their basename and prefixed with a server-generated UUID inside UPLOAD_DIR."
+    },
+    {
+      "chunk_id": "sec-03",
+      "document_title": "security-advisory-log.md",
+      "page_number": 3,
+      "content": "Cross-workspace access checks return HTTP 404 rather than 403 so unauthorized callers cannot enumerate foreign workspace or document UUIDs."
+    },
+    {
+      "chunk_id": "clin-01",
+      "document_title": "clinical-trial-protocol.pdf",
+      "page_number": 2,
+      "content": "Trial NCT05841209 enrolled 420 adult participants across 14 outpatient cardiology clinics to evaluate systolic blood pressure reduction."
+    },
+    {
+      "chunk_id": "clin-02",
+      "document_title": "clinical-trial-protocol.pdf",
+      "page_number": 5,
+      "content": "Patients in the treatment arm showed a mean 11.2 mmHg reduction in ambulatory systolic pressure at week 24 compared to placebo."
+    },
+    {
+      "chunk_id": "clin-03",
+      "document_title": "clinical-trial-protocol.pdf",
+      "page_number": 8,
+      "content": "Adverse events were mild and transient, with zero treatment-related hospitalizations or serious cardiac arrhythmias observed."
+    },
+    {
+      "chunk_id": "ops-01",
+      "document_title": "celery-worker-runbook.md",
+      "page_number": 1,
+      "content": "On Windows hosts, launch Celery with --pool=solo to avoid billiard fork-pool semaphore errors during sentence-transformer inference."
+    }
+  ],
+  "queries": [
+    {
+      "id": "q01",
+      "category": "lexical",
+      "query": "PGVECTOR_HNSW_EF_SEARCH",
+      "relevant_chunk_ids": ["rag-02"]
+    },
+    {
+      "id": "q02",
+      "category": "lexical",
+      "query": "CVE-2026-4410",
+      "relevant_chunk_ids": ["sec-01"]
+    },
+    {
+      "id": "q03",
+      "category": "lexical",
+      "query": "ASC-606 deferred revenue",
+      "relevant_chunk_ids": ["fin-01"]
+    },
+    {
+      "id": "q04",
+      "category": "lexical",
+      "query": "NCT05841209",
+      "relevant_chunk_ids": ["clin-01"]
+    },
+    {
+      "id": "q05",
+      "category": "semantic",
+      "query": "How does the system prevent users from guessing another tenant's private document IDs?",
+      "relevant_chunk_ids": ["sec-03"]
+    },
+    {
+      "id": "q06",
+      "category": "semantic",
+      "query": "How long can the company operate on its current cash reserves without new funding?",
+      "relevant_chunk_ids": ["fin-04"]
+    },
+    {
+      "id": "q07",
+      "category": "semantic",
+      "query": "Why did hosting costs drop after changing the database setup?",
+      "relevant_chunk_ids": ["fin-02"]
+    },
+    {
+      "id": "q08",
+      "category": "semantic",
+      "query": "Were any dangerous side effects or hospital stays reported in the study?",
+      "relevant_chunk_ids": ["clin-03"]
+    },
+    {
+      "id": "q09",
+      "category": "hybrid",
+      "query": "How does Kivi fuse pgvector and full-text results before cross-encoder reranking?",
+      "relevant_chunk_ids": ["rag-01", "rag-03"]
+    },
+    {
+      "id": "q10",
+      "category": "hybrid",
+      "query": "How are CSV queries sandboxed in DuckDB memory_limit without running LLM SQL?",
+      "relevant_chunk_ids": ["duck-01", "duck-02"]
+    },
+    {
+      "id": "q11",
+      "category": "hybrid",
+      "query": "How are uploaded filenames sanitized and how are fabricated citations prevented?",
+      "relevant_chunk_ids": ["sec-02", "rag-04"]
+    },
+    {
+      "id": "q12",
+      "category": "hybrid",
+      "query": "What flag runs Celery on Windows and how are outliers detected in DuckDB?",
+      "relevant_chunk_ids": ["ops-01", "duck-03"]
+    }
+  ],
+  "citation_samples": [
+    {
+      "name": "fully_grounded",
+      "answer_text": "Kivi uses RRF with k=60 [1] and a CPU cross-encoder reranker [2].",
+      "citations": [
+        {"evidence_index": 1, "chunk_id": "rag-01"},
+        {"evidence_index": 2, "chunk_id": "rag-03"}
+      ],
+      "valid_chunk_ids": ["rag-01", "rag-03", "rag-02"]
+    },
+    {
+      "name": "orphan_and_ungrounded_detection",
+      "answer_text": "RRF uses k=60 [1], while [9] is an orphan marker and [2] points outside retrieved context.",
+      "citations": [
+        {"evidence_index": 1, "chunk_id": "rag-01"},
+        {"evidence_index": 2, "chunk_id": "not-retrieved-chunk"}
+      ],
+      "valid_chunk_ids": ["rag-01", "rag-03"]
+    }
+  ]
+}
