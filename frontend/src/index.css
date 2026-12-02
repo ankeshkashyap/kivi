@@ -1,111 +1,95 @@
+@import "tailwindcss";
+
+/*
+ * Kivi Three-Layer Design Token Architecture
+ * Primitive (raw palette) -> Semantic (purpose aliases) -> Component (surface/control tokens)
+ */
+
 :root {
-  --text: #6b6375;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #e5e4e7;
-  --code-bg: #f4f3ec;
-  --accent: #aa3bff;
-  --accent-bg: rgba(170, 59, 255, 0.1);
-  --accent-border: rgba(170, 59, 255, 0.5);
-  --social-bg: rgba(244, 243, 236, 0.5);
-  --shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+  /* Layer 1: Primitive Tokens */
+  --kivi-stone-50: #f7f7f5;
+  --kivi-stone-100: #efefec;
+  --kivi-stone-200: #e4e4e0;
+  --kivi-stone-300: #d1d1cb;
+  --kivi-white: #ffffff;
 
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
+  --kivi-zinc-900: #18181b;
+  --kivi-zinc-700: #3f3f46;
+  --kivi-zinc-500: #71717a;
+  --kivi-zinc-400: #a1a1aa;
 
-  font: 18px/145% var(--sans);
-  letter-spacing: 0.18px;
-  color-scheme: light dark;
-  color: var(--text);
-  background: var(--bg);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  --kivi-emerald-900: #164436;
+  --kivi-emerald-800: #1f5e4b;
+  --kivi-emerald-700: #28745d;
+  --kivi-emerald-100: #e6f2ee;
 
-  @media (max-width: 1024px) {
-    font-size: 16px;
-  }
+  --kivi-amber-700: #b45309;
+  --kivi-amber-100: #fef3c7;
+
+  --kivi-red-700: #b91c1c;
+  --kivi-red-100: #fee2e2;
+
+  /* Layer 2: Semantic Tokens */
+  --color-bg-canvas: var(--kivi-stone-50);
+  --color-bg-surface: var(--kivi-white);
+  --color-bg-subtle: var(--kivi-stone-100);
+  --color-border: var(--kivi-stone-200);
+  --color-border-strong: var(--kivi-stone-300);
+
+  --color-ink-primary: var(--kivi-zinc-900);
+  --color-ink-secondary: var(--kivi-zinc-700);
+  --color-ink-muted: var(--kivi-zinc-500);
+
+  --color-accent: var(--kivi-emerald-800);
+  --color-accent-hover: var(--kivi-emerald-900);
+  --color-accent-soft: var(--kivi-emerald-100);
+  --color-accent-ink: var(--kivi-white);
+
+  --color-warning: var(--kivi-amber-700);
+  --color-warning-soft: var(--kivi-amber-100);
+  --color-danger: var(--kivi-red-700);
+  --color-danger-soft: var(--kivi-red-100);
+
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Layer 3: Component Tokens */
+  --nav-height: 48px;
+  --panel-radius: 8px;
+  --control-radius: 6px;
+  --panel-border: 1px solid var(--color-border);
+  --panel-shadow: 0 1px 2px rgba(24, 24, 27, 0.04);
+  --btn-primary-bg: var(--color-accent);
+  --btn-primary-bg-hover: var(--color-accent-hover);
+  --btn-primary-fg: var(--color-accent-ink);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text: #9ca3af;
-    --text-h: #f3f4f6;
-    --bg: #16171d;
-    --border: #2e303a;
-    --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
-    --social-bg: rgba(47, 48, 58, 0.5);
-    --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
-  }
-
-  #social .button-icon {
-    filter: invert(1) brightness(2);
-  }
+@theme inline {
+  --color-canvas: var(--color-bg-canvas);
+  --color-surface: var(--color-bg-surface);
+  --color-subtle: var(--color-bg-subtle);
+  --color-line: var(--color-border);
+  --color-ink: var(--color-ink-primary);
+  --color-ink-muted: var(--color-ink-muted);
+  --color-emerald: var(--color-accent);
+  --color-amber: var(--color-warning);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
 }
 
-#root {
-  width: 1126px;
-  max-width: 100%;
-  margin: 0 auto;
-  text-align: center;
-  border-inline: 1px solid var(--border);
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
+* {
   box-sizing: border-box;
 }
 
-body {
+html,
+body,
+#root {
   margin: 0;
-}
-
-h1,
-h2 {
-  font-family: var(--heading);
-  font-weight: 500;
-  color: var(--text-h);
-}
-
-h1 {
-  font-size: 56px;
-  letter-spacing: -1.68px;
-  margin: 32px 0;
-  @media (max-width: 1024px) {
-    font-size: 36px;
-    margin: 20px 0;
-  }
-}
-h2 {
-  font-size: 24px;
-  line-height: 118%;
-  letter-spacing: -0.24px;
-  margin: 0 0 8px;
-  @media (max-width: 1024px) {
-    font-size: 20px;
-  }
-}
-p {
-  margin: 0;
-}
-
-code,
-.counter {
-  font-family: var(--mono);
-  display: inline-flex;
-  border-radius: 4px;
-  color: var(--text-h);
-}
-
-code {
-  font-size: 15px;
-  line-height: 135%;
-  padding: 4px 8px;
-  background: var(--code-bg);
+  padding: 0;
+  min-height: 100%;
+  background-color: var(--color-bg-canvas);
+  color: var(--color-ink-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
