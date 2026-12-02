@@ -249,14 +249,23 @@ def _exchange_google_code_for_userinfo(code: str) -> dict:
         return userinfo_resp.json()
 
 
+def _frontend_error_redirect(detail: str) -> RedirectResponse:
+    """Redirect back to the frontend Landing/Auth page with an error query param."""
+    base = settings.frontend_url.rstrip("/")
+    query = urlencode({"error": detail})
+    redirect_resp = RedirectResponse(
+        url=f"{base}/?{query}",
+        status_code=status.HTTP_302_FOUND,
+    )
+    redirect_resp.delete_cookie(key=OAUTH_STATE_COOKIE)
+    return redirect_resp
+
+
 @router.get("/google/login")
 def google_login() -> RedirectResponse:
     """Redirect the user to Google's OAuth 2.0 consent screen."""
     if not settings.google_client_id or not settings.google_client_secret:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Google OAuth is not configured",
-        )
+        return _frontend_error_redirect("Google OAuth is not configured")
 
     state = secrets.token_urlsafe(32)
     params = urlencode(
@@ -283,41 +292,32 @@ def google_login() -> RedirectResponse:
     return response
 
 
-@router.get("/google/callback", response_model=TokenResponse)
+@router.get("/google/callback")
 def google_callback(
-    response: Response,
     code: Optional[str] = None,
     state: Optional[str] = None,
     error: Optional[str] = None,
     oauth_state: Optional[str] = Cookie(default=None, alias=OAUTH_STATE_COOKIE),
     db: Session = Depends(get_db),
-) -> dict:
-    """Validate Google's OAuth callback, link/create the user, and issue a Kivi JWT."""
-    # Always clear the one-time CSRF state cookie.
-    response.delete_cookie(key=OAUTH_STATE_COOKIE)
-
+) -> RedirectResponse:
+    """Validate Google's OAuth callback, link/create the user, and redirect with Kivi JWT."""
     if error:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Google OAuth error: {error}",
-        )
+        return _frontend_error_redirect(f"Google OAuth error: {error}")
 
     if not code or not state or not oauth_state or not secrets.compare_digest(state, oauth_state):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or missing OAuth state",
-        )
+        return _frontend_error_redirect("Invalid or missing OAuth state")
 
-    userinfo = _exchange_google_code_for_userinfo(code)
+    try:
+        userinfo = _exchange_google_code_for_userinfo(code)
+    except HTTPException as exc:
+        return _frontend_error_redirect(str(exc.detail))
+
     google_id = userinfo.get("sub")
     raw_email = userinfo.get("email")
     email_verified = userinfo.get("email_verified")
 
     if not google_id or not raw_email or email_verified is not True:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Google account must have a verified email",
-        )
+        return _frontend_error_redirect("Google account must have a verified email")
 
     email = raw_email.strip().lower()
 
@@ -345,14 +345,20 @@ def google_callback(
         db.refresh(user)
 
     if not user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Account is inactive",
-        )
+        return _frontend_error_redirect("Account is inactive")
 
     token = create_access_token(user.id)
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-        "expires_in": settings.access_token_expires_minutes * 60,
-    }
+    fragment = urlencode(
+        {
+            "access_token": token,
+            "token_type": "bearer",
+            "email": user.email,
+        }
+    )
+    base = settings.frontend_url.rstrip("/")
+    redirect_resp = RedirectResponse(
+        url=f"{base}/#{fragment}",
+        status_code=status.HTTP_302_FOUND,
+    )
+    redirect_resp.delete_cookie(key=OAUTH_STATE_COOKIE)
+    return redirect_resp

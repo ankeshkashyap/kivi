@@ -139,6 +139,19 @@ export const api = {
         true,
       );
     },
+    googleLoginUrl(): string {
+      const explicitBase = import.meta.env.VITE_API_BASE_URL?.trim();
+      if (explicitBase) {
+        return `${explicitBase.replace(/\/+$/, '')}/auth/google/login`;
+      }
+      if (
+        typeof window !== 'undefined' &&
+        window.location.hostname === 'localhost'
+      ) {
+        return 'http://localhost:8000/auth/google/login';
+      }
+      return `${API_BASE_URL}/auth/google/login`;
+    },
   },
 
   workspaces: {

@@ -9,8 +9,11 @@ export interface AuthContextValue {
   user: AuthUser | null;
   isAuthenticated: boolean;
   isBooting: boolean;
+  oauthError: string | null;
+  clearOAuthError: () => void;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string) => Promise<void>;
+  loginWithGoogle: () => void;
   logout: () => void;
 }
 

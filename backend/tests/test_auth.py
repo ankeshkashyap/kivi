@@ -249,3 +249,56 @@ def test_decode_access_token_wrong_type():
     assert decode_access_token(token) is None
 
 
+# ---------------------------------------------------------------------------
+# Google OAuth tests
+# ---------------------------------------------------------------------------
+
+
+def test_google_login_unconfigured_redirects_with_error(monkeypatch):
+    monkeypatch.setattr(settings, "google_client_id", "")
+    monkeypatch.setattr(settings, "google_client_secret", "")
+    resp = client.get("/auth/google/login", follow_redirects=False)
+    assert resp.status_code == status.HTTP_302_FOUND
+    location = resp.headers["location"]
+    assert location.startswith(settings.frontend_url.rstrip("/"))
+    assert "error=Google+OAuth+is+not+configured" in location
+
+
+def test_google_login_redirects_to_google_and_sets_state_cookie(monkeypatch):
+    monkeypatch.setattr(settings, "google_client_id", "test-client-id")
+    monkeypatch.setattr(settings, "google_client_secret", "test-secret")
+    resp = client.get("/auth/google/login", follow_redirects=False)
+    assert resp.status_code == status.HTTP_302_FOUND
+    assert resp.headers["location"].startswith("https://accounts.google.com/o/oauth2/v2/auth?")
+    assert "kivi_oauth_state" in resp.cookies
+
+
+def test_google_callback_invalid_state_redirects_with_error():
+    resp = client.get("/auth/google/callback?code=abc&state=bad", follow_redirects=False)
+    assert resp.status_code == status.HTTP_302_FOUND
+    location = resp.headers["location"]
+    assert "error=Invalid+or+missing+OAuth+state" in location
+
+
+def test_google_callback_success_redirects_to_frontend_with_token(monkeypatch):
+    monkeypatch.setattr(
+        "routers.auth._exchange_google_code_for_userinfo",
+        lambda code: {
+            "sub": "google-sub-123",
+            "email": "oauth.user@example.com",
+            "email_verified": True,
+        },
+    )
+    client.cookies.set("kivi_oauth_state", "state-xyz")
+    resp = client.get(
+        "/auth/google/callback?code=authcode&state=state-xyz",
+        follow_redirects=False,
+    )
+    client.cookies.clear()
+    assert resp.status_code == status.HTTP_302_FOUND
+    location = resp.headers["location"]
+    assert location.startswith(f"{settings.frontend_url.rstrip('/')}/#")
+    assert "access_token=" in location
+    assert "email=oauth.user%40example.com" in location
+
+
