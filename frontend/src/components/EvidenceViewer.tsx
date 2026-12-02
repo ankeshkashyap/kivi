@@ -15,8 +15,11 @@ import {
   AlertCircle,
   ChevronLeft,
   ChevronRight,
+  Database,
   FileSearch,
   FileText,
+  Image as ImageIcon,
+  Info,
   Loader2,
   Maximize2,
   Presentation,
@@ -35,11 +38,18 @@ import {
   parseContentBlocks,
   type ContentBlock,
 } from '../lib/evidenceUtils';
-import type { DocumentChunkResponse } from '../types/api';
+import type {
+  CsvDatasetResponse,
+  DocumentChunkResponse,
+  DocumentResponse,
+  DocumentVisualResponse,
+} from '../types/api';
 
 const MIN_SCALE = 0.5;
 const MAX_SCALE = 2.5;
 const SCALE_STEP = 0.15;
+
+type EvidenceTab = 'document' | 'visuals' | 'source';
 
 interface LoadedPdfState {
   docId: string;
@@ -57,6 +67,12 @@ function isPdfFilename(title: string): boolean {
   const lower = title.trim().toLowerCase();
   if (!lower.includes('.')) return true;
   return lower.endsWith('.pdf');
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function HighlightedText({
@@ -136,7 +152,10 @@ function ExtractedTable({
         <thead className="border-b border-[var(--color-border)] bg-[var(--color-bg-surface)] font-mono text-[10px] uppercase tracking-wider text-[var(--color-ink-display)]">
           <tr>
             {headers.map((header, idx) => (
-              <th key={idx} className="px-2.5 py-1.5 font-medium whitespace-nowrap">
+              <th
+                key={idx}
+                className="px-2.5 py-1.5 font-medium whitespace-nowrap"
+              >
                 {header || `Col ${idx + 1}`}
               </th>
             ))}
@@ -202,23 +221,73 @@ export function EvidenceViewer() {
   const {
     activeWorkspaceId,
     selectedCitation,
+    selectedSource,
     selectCitation,
+    setSelectedSource,
     toggleEvidence,
   } = useWorkspace();
 
-  const citationDocId = selectedCitation?.document_id ?? null;
-  const citationKey = selectedCitation
-    ? `${selectedCitation.id}:${selectedCitation.page_number ?? 1}`
-    : null;
-  const isLikelyPdf = selectedCitation
-    ? isPdfFilename(selectedCitation.document_title)
-    : false;
+  const activeDocumentId = selectedCitation
+    ? selectedCitation.document_id
+    : selectedSource?.kind === 'document'
+      ? selectedSource.id
+      : null;
+  const activeDatasetId =
+    !selectedCitation && selectedSource?.kind === 'dataset'
+      ? selectedSource.id
+      : null;
+
+  const targetKey = selectedCitation
+    ? `cite:${selectedCitation.id}:${selectedCitation.page_number ?? 1}`
+    : activeDocumentId
+      ? `doc:${activeDocumentId}`
+      : activeDatasetId
+        ? `ds:${activeDatasetId}`
+        : null;
+
+  const [tabSelection, setTabSelection] = useState<{
+    key: string | null;
+    tab: EvidenceTab;
+  }>({ key: null, tab: 'document' });
+
+  const activeTab: EvidenceTab = useMemo(() => {
+    if (tabSelection.key === targetKey) {
+      return tabSelection.tab;
+    }
+    return activeDatasetId ? 'source' : 'document';
+  }, [tabSelection, targetKey, activeDatasetId]);
+
+  const setActiveTab = (tab: EvidenceTab) => {
+    setTabSelection({ key: targetKey, tab });
+  };
+
+  // Cached metadata, chunks, PDFs, and visual assets
+  const [docsById, setDocsById] = useState<Record<string, DocumentResponse>>(
+    {},
+  );
+  const [datasetsById, setDatasetsById] = useState<
+    Record<string, CsvDatasetResponse>
+  >({});
+  const [datasetError, setDatasetError] = useState<string | null>(null);
 
   const [loadedPdf, setLoadedPdf] = useState<LoadedPdfState | null>(null);
   const [chunksByDocId, setChunksByDocId] = useState<
     Record<string, DocumentChunkResponse[]>
   >({});
   const [chunkErrors, setChunkErrors] = useState<Record<string, string>>({});
+
+  const [visualsByDocId, setVisualsByDocId] = useState<
+    Record<string, DocumentVisualResponse[]>
+  >({});
+  const [visualErrors, setVisualErrors] = useState<Record<string, string>>({});
+  const [visualImageUrls, setVisualImageUrls] = useState<
+    Record<string, string>
+  >({});
+  const [visualImageErrors, setVisualImageErrors] = useState<
+    Record<string, string>
+  >({});
+  const [zoomedVisual, setZoomedVisual] =
+    useState<DocumentVisualResponse | null>(null);
 
   const [manualPage, setManualPage] = useState<{
     key: string;
@@ -231,6 +300,30 @@ export function EvidenceViewer() {
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const citedChunkRef = useRef<HTMLDivElement | null>(null);
+  const createdUrlsRef = useRef<Set<string>>(new Set());
+
+  // Revoke all created object URLs on unmount (workspace switch or sign-out)
+  useEffect(() => {
+    const urlSet = createdUrlsRef.current;
+    return () => {
+      for (const u of urlSet) {
+        URL.revokeObjectURL(u);
+      }
+      urlSet.clear();
+    };
+  }, []);
+
+  // Close zoomed visual modal on Escape
+  useEffect(() => {
+    if (!zoomedVisual) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setZoomedVisual(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [zoomedVisual]);
 
   // Measure available PDF viewport width cleanly for "Fit" zoom mode
   useEffect(() => {
@@ -254,23 +347,100 @@ export function EvidenceViewer() {
     return () => observer.disconnect();
   }, []);
 
-  // Fetch authenticated PDF blob whenever citationDocId changes
+  // Fetch document list metadata when activeDocumentId is missing from docsById
+  const hasDocMeta = Boolean(activeDocumentId && activeDocumentId in docsById);
   useEffect(() => {
-    if (!activeWorkspaceId || !citationDocId || !isLikelyPdf) {
+    if (!activeWorkspaceId || !activeDocumentId || hasDocMeta) {
       return;
     }
 
     const controller = new AbortController();
-    let createdUrl: string | null = null;
+    api.documents
+      .list(activeWorkspaceId, controller.signal)
+      .then((docs) => {
+        if (controller.signal.aborted) return;
+        const map: Record<string, DocumentResponse> = {};
+        for (const d of docs) {
+          map[d.id] = d;
+        }
+        setDocsById((prev) => ({ ...prev, ...map }));
+      })
+      .catch(() => {
+        // Non-fatal; fallback title still works from selectedCitation
+      });
+
+    return () => controller.abort();
+  }, [activeWorkspaceId, activeDocumentId, hasDocMeta]);
+
+  // Fetch CSV dataset schema when activeDatasetId is selected and not cached
+  const hasDatasetMeta = Boolean(
+    activeDatasetId && activeDatasetId in datasetsById,
+  );
+  useEffect(() => {
+    if (!activeWorkspaceId || !activeDatasetId || hasDatasetMeta) {
+      return;
+    }
+
+    const controller = new AbortController();
+    api.datasets
+      .get(activeWorkspaceId, activeDatasetId, controller.signal)
+      .then((ds) => {
+        if (controller.signal.aborted) return;
+        setDatasetsById((prev) => ({ ...prev, [ds.id]: ds }));
+        setDatasetError(null);
+      })
+      .catch((err: unknown) => {
+        if (isAbortError(err) || controller.signal.aborted) return;
+        setDatasetError(
+          err instanceof ApiError
+            ? err.message
+            : 'Unable to load CSV dataset metadata.',
+        );
+      });
+
+    return () => controller.abort();
+  }, [activeWorkspaceId, activeDatasetId, hasDatasetMeta]);
+
+  const activeDocMeta = activeDocumentId
+    ? (docsById[activeDocumentId] ?? null)
+    : null;
+  const activeDocTitle =
+    selectedCitation?.document_title ?? activeDocMeta?.filename ?? 'Document';
+  const activeDataset = activeDatasetId
+    ? (datasetsById[activeDatasetId] ?? null)
+    : null;
+
+  const isLikelyPdf = activeDocumentId
+    ? activeDocMeta
+      ? activeDocMeta.file_type.toLowerCase() === 'pdf'
+      : isPdfFilename(activeDocTitle)
+    : false;
+
+  // Fetch authenticated PDF blob whenever activeDocumentId changes (only if not already loaded for this doc)
+  const pdfAlreadyLoadedForDoc = Boolean(
+    loadedPdf && loadedPdf.docId === activeDocumentId,
+  );
+  useEffect(() => {
+    if (
+      !activeWorkspaceId ||
+      !activeDocumentId ||
+      !isLikelyPdf ||
+      pdfAlreadyLoadedForDoc
+    ) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const urlSet = createdUrlsRef.current;
 
     api.documents
-      .getFileBlob(activeWorkspaceId, citationDocId, controller.signal)
+      .getFileBlob(activeWorkspaceId, activeDocumentId, controller.signal)
       .then((blob) => {
         if (controller.signal.aborted) return;
 
         if (blob.type && !blob.type.toLowerCase().includes('pdf')) {
           setLoadedPdf({
-            docId: citationDocId,
+            docId: activeDocumentId,
             url: null,
             error: null,
             nonPdf: true,
@@ -279,9 +449,10 @@ export function EvidenceViewer() {
           return;
         }
 
-        createdUrl = URL.createObjectURL(blob);
+        const createdUrl = URL.createObjectURL(blob);
+        urlSet.add(createdUrl);
         setLoadedPdf({
-          docId: citationDocId,
+          docId: activeDocumentId,
           url: createdUrl,
           error: null,
           nonPdf: false,
@@ -293,7 +464,7 @@ export function EvidenceViewer() {
           return;
         }
         setLoadedPdf({
-          docId: citationDocId,
+          docId: activeDocumentId,
           url: null,
           error:
             err instanceof ApiError
@@ -306,31 +477,35 @@ export function EvidenceViewer() {
 
     return () => {
       controller.abort();
-      if (createdUrl) {
-        URL.revokeObjectURL(createdUrl);
-      }
     };
-  }, [activeWorkspaceId, citationDocId, isLikelyPdf]);
+  }, [
+    activeWorkspaceId,
+    activeDocumentId,
+    isLikelyPdf,
+    pdfAlreadyLoadedForDoc,
+  ]);
 
   // Fetch and cache document chunks per document_id
-  const hasCachedChunks = Boolean(citationDocId && citationDocId in chunksByDocId);
+  const hasCachedChunks = Boolean(
+    activeDocumentId && activeDocumentId in chunksByDocId,
+  );
   useEffect(() => {
-    if (!activeWorkspaceId || !citationDocId || hasCachedChunks) {
+    if (!activeWorkspaceId || !activeDocumentId || hasCachedChunks) {
       return;
     }
 
     const controller = new AbortController();
     api.documents
-      .listChunks(activeWorkspaceId, citationDocId, controller.signal)
+      .listChunks(activeWorkspaceId, activeDocumentId, controller.signal)
       .then((chunks) => {
         if (controller.signal.aborted) return;
-        setChunksByDocId((prev) => ({ ...prev, [citationDocId]: chunks }));
+        setChunksByDocId((prev) => ({ ...prev, [activeDocumentId]: chunks }));
       })
       .catch((err: unknown) => {
         if (isAbortError(err) || controller.signal.aborted) return;
         setChunkErrors((prev) => ({
           ...prev,
-          [citationDocId]:
+          [activeDocumentId]:
             err instanceof ApiError
               ? err.message
               : 'Unable to load document passages.',
@@ -340,12 +515,105 @@ export function EvidenceViewer() {
     return () => {
       controller.abort();
     };
-  }, [activeWorkspaceId, citationDocId, hasCachedChunks]);
+  }, [activeWorkspaceId, activeDocumentId, hasCachedChunks]);
+
+  // Fetch and cache extracted visual metadata per document_id
+  const hasCachedVisuals = Boolean(
+    activeDocumentId && activeDocumentId in visualsByDocId,
+  );
+  useEffect(() => {
+    if (!activeWorkspaceId || !activeDocumentId || hasCachedVisuals) {
+      return;
+    }
+
+    const controller = new AbortController();
+    api.documents
+      .listVisuals(activeWorkspaceId, activeDocumentId, controller.signal)
+      .then((visuals) => {
+        if (controller.signal.aborted) return;
+        setVisualsByDocId((prev) => ({
+          ...prev,
+          [activeDocumentId]: visuals,
+        }));
+      })
+      .catch((err: unknown) => {
+        if (isAbortError(err) || controller.signal.aborted) return;
+        setVisualErrors((prev) => ({
+          ...prev,
+          [activeDocumentId]:
+            err instanceof ApiError
+              ? err.message
+              : 'Unable to load extracted visuals.',
+        }));
+      });
+
+    return () => controller.abort();
+  }, [activeWorkspaceId, activeDocumentId, hasCachedVisuals]);
 
   const docChunks = useMemo(
-    () => (citationDocId ? (chunksByDocId[citationDocId] ?? []) : []),
-    [citationDocId, chunksByDocId],
+    () => (activeDocumentId ? (chunksByDocId[activeDocumentId] ?? []) : []),
+    [activeDocumentId, chunksByDocId],
   );
+
+  const docVisuals = useMemo(
+    () => (activeDocumentId ? (visualsByDocId[activeDocumentId] ?? []) : []),
+    [activeDocumentId, visualsByDocId],
+  );
+
+  // Lazily fetch authenticated visual image blobs when the Visuals tab is opened
+  useEffect(() => {
+    if (
+      activeTab !== 'visuals' ||
+      !activeWorkspaceId ||
+      !activeDocumentId ||
+      docVisuals.length === 0
+    ) {
+      return;
+    }
+
+    const pendingVisuals = docVisuals.filter(
+      (v) => !(v.id in visualImageUrls) && !(v.id in visualImageErrors),
+    );
+    if (pendingVisuals.length === 0) return;
+
+    const controller = new AbortController();
+    const urlSet = createdUrlsRef.current;
+
+    for (const visual of pendingVisuals) {
+      api.documents
+        .getVisualImageBlob(
+          activeWorkspaceId,
+          activeDocumentId,
+          visual.id,
+          controller.signal,
+        )
+        .then((blob) => {
+          if (controller.signal.aborted) return;
+          const imgUrl = URL.createObjectURL(blob);
+          urlSet.add(imgUrl);
+          setVisualImageUrls((prev) => ({ ...prev, [visual.id]: imgUrl }));
+        })
+        .catch((err: unknown) => {
+          if (isAbortError(err) || controller.signal.aborted) return;
+          setVisualImageErrors((prev) => ({
+            ...prev,
+            [visual.id]:
+              err instanceof ApiError
+                ? err.message
+                : 'Unable to load visual image.',
+          }));
+        });
+    }
+
+    return () => controller.abort();
+  }, [
+    activeTab,
+    activeWorkspaceId,
+    activeDocumentId,
+    docVisuals,
+    visualImageUrls,
+    visualImageErrors,
+  ]);
 
   const matchedChunk = useMemo(() => {
     if (!selectedCitation || docChunks.length === 0) return null;
@@ -366,25 +634,29 @@ export function EvidenceViewer() {
   }, [selectedCitation, docChunks]);
 
   const docFormat = useMemo(() => {
-    if (!selectedCitation) return 'pdf';
-    if (loadedPdf?.docId === citationDocId && loadedPdf.nonPdf) {
-      const fmt = getDocumentFormat(selectedCitation.document_title, docChunks);
+    if (!activeDocumentId) return 'pdf';
+    if (loadedPdf?.docId === activeDocumentId && loadedPdf.nonPdf) {
+      const fmt = getDocumentFormat(activeDocTitle, docChunks);
       return fmt === 'pdf' ? 'text' : fmt;
     }
-    return getDocumentFormat(selectedCitation.document_title, docChunks);
-  }, [selectedCitation, loadedPdf, citationDocId, docChunks]);
+    return getDocumentFormat(activeDocTitle, docChunks);
+  }, [activeDocumentId, loadedPdf, activeDocTitle, docChunks]);
 
   const isNonPdf = Boolean(
-    selectedCitation &&
+    activeDocumentId &&
       (docFormat !== 'pdf' ||
-        (loadedPdf?.docId === citationDocId && loadedPdf.nonPdf)),
+        (loadedPdf?.docId === activeDocumentId && loadedPdf.nonPdf)),
   );
 
   const pptxSlides = useMemo(() => {
     if (docFormat !== 'pptx' || docChunks.length === 0) return [];
     const grouped = new Map<
       number,
-      { slideNumber: number; title: string | null; chunks: DocumentChunkResponse[] }
+      {
+        slideNumber: number;
+        title: string | null;
+        chunks: DocumentChunkResponse[];
+      }
     >();
     for (const chunk of docChunks) {
       const slideNum = chunk.page_number ?? 1;
@@ -406,20 +678,19 @@ export function EvidenceViewer() {
   }, [docFormat, docChunks]);
 
   const activeDocState =
-    loadedPdf && loadedPdf.docId === citationDocId ? loadedPdf : null;
+    loadedPdf && loadedPdf.docId === activeDocumentId ? loadedPdf : null;
   const pdfNumPages = activeDocState?.numPages ?? 0;
 
-  const totalPages =
-    docFormat === 'pptx' ? pptxSlides.length : pdfNumPages;
+  const totalPages = docFormat === 'pptx' ? pptxSlides.length : pdfNumPages;
 
   const currentPage = useMemo(() => {
     const requested =
-      manualPage && citationKey && manualPage.key === citationKey
+      manualPage && targetKey && manualPage.key === targetKey
         ? manualPage.page
         : (selectedCitation?.page_number ?? 1);
     const floorClamped = Math.max(1, Math.floor(requested) || 1);
     return totalPages > 0 ? Math.min(floorClamped, totalPages) : floorClamped;
-  }, [manualPage, citationKey, selectedCitation?.page_number, totalPages]);
+  }, [manualPage, targetKey, selectedCitation?.page_number, totalPages]);
 
   const activeSlide = useMemo(() => {
     if (docFormat !== 'pptx' || pptxSlides.length === 0) return null;
@@ -432,13 +703,16 @@ export function EvidenceViewer() {
 
   // Auto-scroll to cited chunk in DOCX/TXT/MD reader
   useEffect(() => {
-    if (docFormat === 'docx' || docFormat === 'text') {
+    if (
+      activeTab === 'document' &&
+      (docFormat === 'docx' || docFormat === 'text')
+    ) {
       citedChunkRef.current?.scrollIntoView({
         behavior: 'smooth',
         block: 'center',
       });
     }
-  }, [docFormat, matchedChunk?.id, docChunks.length]);
+  }, [activeTab, docFormat, matchedChunk?.id, docChunks.length]);
 
   const highlightRegex = useMemo(
     () =>
@@ -446,9 +720,11 @@ export function EvidenceViewer() {
     [selectedCitation],
   );
 
-  const isCitedPdfPage =
-    selectedCitation?.page_number === null ||
-    selectedCitation?.page_number === currentPage;
+  const isCitedPdfPage = Boolean(
+    selectedCitation &&
+      (selectedCitation.page_number === null ||
+        selectedCitation.page_number === currentPage),
+  );
 
   const pdfBBoxes = useMemo(
     () =>
@@ -486,7 +762,7 @@ export function EvidenceViewer() {
 
   const isLoadingBlob = Boolean(
     activeWorkspaceId &&
-      citationDocId &&
+      activeDocumentId &&
       !isNonPdf &&
       (!activeDocState ||
         (activeDocState.url === null &&
@@ -495,18 +771,18 @@ export function EvidenceViewer() {
   );
   const isLoadingChunks = Boolean(
     activeWorkspaceId &&
-      citationDocId &&
+      activeDocumentId &&
       !hasCachedChunks &&
-      !(citationDocId in chunkErrors),
+      !(activeDocumentId in chunkErrors),
   );
 
   const goToPage = (nextPage: number) => {
-    if (!citationKey) return;
+    if (!targetKey) return;
     const bounded =
       totalPages > 0
         ? Math.min(Math.max(1, nextPage), totalPages)
         : Math.max(1, nextPage);
-    setManualPage({ key: citationKey, page: bounded });
+    setManualPage({ key: targetKey, page: bounded });
     setEditingPageInput(null);
   };
 
@@ -538,7 +814,23 @@ export function EvidenceViewer() {
     setScale(1.0);
   };
 
+  const handleClearSelection = () => {
+    if (selectedCitation) {
+      selectCitation(null);
+    } else {
+      setSelectedSource(null);
+    }
+  };
+
   const fitWidth = Math.max(220, containerWidth - 28);
+  const hasAnyTarget = Boolean(activeDocumentId || activeDatasetId);
+  const distinctPageCount = useMemo(() => {
+    const set = new Set<number>();
+    for (const c of docChunks) {
+      if (c.page_number !== null) set.add(c.page_number);
+    }
+    return set.size;
+  }, [docChunks]);
 
   return (
     <div className="flex flex-1 flex-col min-h-0 overflow-hidden">
@@ -560,10 +852,10 @@ export function EvidenceViewer() {
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          {selectedCitation && (
+          {hasAnyTarget && (
             <button
               type="button"
-              onClick={() => selectCitation(null)}
+              onClick={handleClearSelection}
               className="px-2 py-0.5 rounded-[2px] border border-[var(--color-border)] font-mono text-[10px] text-[var(--color-ink-secondary)] hover:text-[var(--color-ink-display)] hover:border-[var(--color-border-strong)] transition-colors duration-150"
             >
               Clear
@@ -580,7 +872,55 @@ export function EvidenceViewer() {
         </div>
       </div>
 
-      {!selectedCitation ? (
+      {/* Top Segmented Switcher: Document / Page | Visuals (N) | Source Info */}
+      {hasAnyTarget && (
+        <div
+          role="tablist"
+          aria-label="Evidence inspector views"
+          className="grid grid-cols-3 border-b border-[var(--color-border)] bg-[var(--color-bg-canvas)]/80 shrink-0"
+        >
+          {(
+            [
+              {
+                id: 'document',
+                label: 'Document / Page',
+                disabled: Boolean(activeDatasetId),
+              },
+              {
+                id: 'visuals',
+                label: `Visuals (${activeDocumentId ? docVisuals.length : 0})`,
+                disabled: Boolean(activeDatasetId),
+              },
+              {
+                id: 'source',
+                label: 'Source Info',
+                disabled: false,
+              },
+            ] as const
+          ).map((tab) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                disabled={tab.disabled}
+                onClick={() => setActiveTab(tab.id)}
+                className={`py-2 px-1.5 font-mono text-[10px] border-b-2 transition-colors duration-150 truncate ${
+                  isActive
+                    ? 'border-[var(--color-accent)] text-[var(--color-ink-display)] bg-[var(--color-bg-subtle)]'
+                    : 'border-transparent text-[var(--color-ink-secondary)] hover:text-[var(--color-ink-primary)] disabled:opacity-40 disabled:cursor-not-allowed'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {!hasAnyTarget ? (
         <div className="flex-1 overflow-y-auto p-4">
           <div className="rounded-[var(--panel-radius)] border border-[var(--color-border)] bg-[var(--color-bg-canvas)]/70 p-4 space-y-2">
             <p className="font-mono text-[11px] text-[var(--color-cyan)]">
@@ -589,57 +929,379 @@ export function EvidenceViewer() {
             <p className="text-xs leading-relaxed text-[var(--color-ink-secondary)]">
               Click any verified{' '}
               <code className="font-mono text-[var(--color-cyan)]">[N]</code>{' '}
-              citation in an assistant answer to open the cited PDF page, slide,
-              or document passage with highlighted evidence.
+              citation in chat—or select a document or CSV dataset in Sources—to
+              inspect pages, extracted diagrams, and schema metadata.
             </p>
           </div>
         </div>
-      ) : (
-        <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-          {/* Pinned Verified Citation Metadata + Excerpt */}
-          <div className="border-b border-[var(--color-border)] bg-[var(--color-bg-canvas)]/75 px-3.5 py-3 space-y-2 shrink-0">
-            <div className="flex items-center justify-between gap-2 min-w-0">
-              <div className="flex items-center gap-1.5 min-w-0">
-                {docFormat === 'pptx' ? (
-                  <Presentation
-                    className="h-3.5 w-3.5 shrink-0 text-[var(--color-cyan)]"
-                    strokeWidth={1.5}
-                  />
-                ) : (
-                  <FileText
-                    className="h-3.5 w-3.5 shrink-0 text-[var(--color-cyan)]"
-                    strokeWidth={1.5}
-                  />
-                )}
-                <h3
-                  title={selectedCitation.document_title}
-                  className="truncate text-xs font-medium text-[var(--color-ink-display)]"
-                >
-                  {selectedCitation.document_title}
-                </h3>
+      ) : activeTab === 'source' ? (
+        /* Source / Dataset Inspector Tab */
+        <div className="flex-1 overflow-y-auto surface-concrete p-4 space-y-3">
+          {activeDatasetId ? (
+            datasetError ? (
+              <div
+                role="alert"
+                className="rounded-[var(--panel-radius)] border border-[var(--color-accent-border)] bg-[var(--color-accent-soft)] p-3.5 flex items-start gap-2 text-xs text-[var(--color-accent)]"
+              >
+                <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+                <span>{datasetError}</span>
               </div>
-              {selectedCitation.page_number !== null && (
-                <button
-                  type="button"
-                  onClick={() => goToPage(selectedCitation.page_number ?? 1)}
-                  title={
-                    docFormat === 'pptx'
-                      ? 'Jump to cited slide'
-                      : 'Jump to cited page'
-                  }
-                  className="shrink-0 rounded-[2px] border border-[var(--color-border-strong)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--color-cyan)] hover:border-[var(--color-accent)] hover:text-[var(--color-accent)] transition-colors duration-150"
-                >
-                  {docFormat === 'pptx'
-                    ? `Slide ${selectedCitation.page_number}`
-                    : `Cited p.${selectedCitation.page_number}`}
-                </button>
+            ) : !activeDataset ? (
+              <div className="py-10 flex items-center justify-center gap-2 font-mono text-xs text-[var(--color-cyan)]">
+                <Loader2 className="h-4 w-4 animate-spin text-[var(--color-accent)]" />
+                <span>Loading CSV schema...</span>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="rounded-[var(--panel-radius)] border border-[var(--color-border-strong)] surface-paper p-3.5 space-y-2.5">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Database
+                      className="h-4 w-4 text-[var(--color-cyan)] shrink-0"
+                      strokeWidth={1.5}
+                    />
+                    <h3 className="truncate text-xs font-medium text-[var(--color-ink-display)]">
+                      {activeDataset.name}
+                    </h3>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="rounded-[var(--control-radius)] border border-[var(--color-border)] bg-[var(--color-bg-canvas)]/75 px-2.5 py-1.5">
+                      <p className="font-mono text-[10px] text-[var(--color-ink-secondary)]">
+                        ROWS
+                      </p>
+                      <p className="font-mono text-xs font-medium text-[var(--color-ink-display)]">
+                        {activeDataset.row_count.toLocaleString()}
+                      </p>
+                    </div>
+                    <div className="rounded-[var(--control-radius)] border border-[var(--color-border)] bg-[var(--color-bg-canvas)]/75 px-2.5 py-1.5">
+                      <p className="font-mono text-[10px] text-[var(--color-ink-secondary)]">
+                        COLS
+                      </p>
+                      <p className="font-mono text-xs font-medium text-[var(--color-ink-display)]">
+                        {activeDataset.column_count}
+                      </p>
+                    </div>
+                    <div className="rounded-[var(--control-radius)] border border-[var(--color-border)] bg-[var(--color-bg-canvas)]/75 px-2.5 py-1.5">
+                      <p className="font-mono text-[10px] text-[var(--color-ink-secondary)]">
+                        SIZE
+                      </p>
+                      <p className="font-mono text-xs font-medium text-[var(--color-ink-display)]">
+                        {formatBytes(activeDataset.file_size_bytes)}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto rounded-[var(--panel-radius)] border border-[var(--color-border)] surface-paper">
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead className="border-b border-[var(--color-border)] bg-[var(--color-bg-canvas)] font-mono text-[10px] uppercase tracking-wider text-[var(--color-ink-display)]">
+                      <tr>
+                        <th className="px-2.5 py-2 font-medium">Column</th>
+                        <th className="px-2.5 py-2 font-medium">Type</th>
+                        <th className="px-2.5 py-2 font-medium">Nulls</th>
+                        <th className="px-2.5 py-2 font-medium">Distinct</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--color-border)]">
+                      {activeDataset.columns_schema.map((col) => (
+                        <tr
+                          key={col.name}
+                          className="hover:bg-[var(--color-bg-elevated)]/60"
+                        >
+                          <td className="px-2.5 py-1.5 font-mono text-[11px] text-[var(--color-ink-display)]">
+                            <div>{col.name}</div>
+                            {col.sample_values.length > 0 && (
+                              <div className="truncate max-w-[140px] text-[10px] text-[var(--color-ink-secondary)]">
+                                {col.sample_values.slice(0, 2).join(', ')}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-2.5 py-1.5 font-mono text-[10px] text-[var(--color-cyan)] whitespace-nowrap">
+                            {col.logical_type}
+                          </td>
+                          <td className="px-2.5 py-1.5 font-mono text-[11px] text-[var(--color-ink-secondary)]">
+                            {col.null_count}
+                          </td>
+                          <td className="px-2.5 py-1.5 font-mono text-[11px] text-[var(--color-ink-secondary)]">
+                            {col.distinct_count}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )
+          ) : (
+            <div className="space-y-3">
+              <div className="rounded-[var(--panel-radius)] border border-[var(--color-border-strong)] surface-paper p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Info
+                      className="h-4 w-4 text-[var(--color-cyan)] shrink-0"
+                      strokeWidth={1.5}
+                    />
+                    <h3 className="truncate text-xs font-medium text-[var(--color-ink-display)]">
+                      {activeDocTitle}
+                    </h3>
+                  </div>
+                  <span className="shrink-0 rounded-[2px] border border-[var(--color-border)] bg-[var(--color-bg-canvas)] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[var(--color-cyan)]">
+                    {activeDocMeta?.file_type ?? docFormat}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="rounded-[var(--control-radius)] border border-[var(--color-border)] bg-[var(--color-bg-canvas)]/75 px-2.5 py-1.5">
+                    <p className="font-mono text-[10px] text-[var(--color-ink-secondary)]">
+                      CHUNKS
+                    </p>
+                    <p className="font-mono text-xs font-medium text-[var(--color-ink-display)]">
+                      {docChunks.length}
+                    </p>
+                  </div>
+                  <div className="rounded-[var(--control-radius)] border border-[var(--color-border)] bg-[var(--color-bg-canvas)]/75 px-2.5 py-1.5">
+                    <p className="font-mono text-[10px] text-[var(--color-ink-secondary)]">
+                      PAGES
+                    </p>
+                    <p className="font-mono text-xs font-medium text-[var(--color-ink-display)]">
+                      {distinctPageCount || pdfNumPages || '—'}
+                    </p>
+                  </div>
+                  <div className="rounded-[var(--control-radius)] border border-[var(--color-border)] bg-[var(--color-bg-canvas)]/75 px-2.5 py-1.5">
+                    <p className="font-mono text-[10px] text-[var(--color-ink-secondary)]">
+                      VISUALS
+                    </p>
+                    <p className="font-mono text-xs font-medium text-[var(--color-ink-display)]">
+                      {docVisuals.length}
+                    </p>
+                  </div>
+                </div>
+
+                {activeDocMeta && (
+                  <div className="flex items-center justify-between font-mono text-[10px] text-[var(--color-ink-secondary)] pt-0.5">
+                    <span>Status: {activeDocMeta.status}</span>
+                    <span>{formatBytes(activeDocMeta.file_size_bytes)}</span>
+                  </div>
+                )}
+              </div>
+
+              {isLoadingChunks ? (
+                <div className="py-8 flex items-center justify-center gap-2 font-mono text-xs text-[var(--color-cyan)]">
+                  <Loader2 className="h-4 w-4 animate-spin text-[var(--color-accent)]" />
+                  <span>Loading document outline...</span>
+                </div>
+              ) : docChunks.length === 0 ? (
+                <div className="rounded-[var(--panel-radius)] border border-[var(--color-border)] surface-paper p-3.5 text-xs text-[var(--color-ink-secondary)]">
+                  No indexed chunks available for this document yet.
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--color-ink-secondary)]">
+                    Indexed Passages ({docChunks.length})
+                  </p>
+                  {docChunks.map((chunk) => (
+                    <button
+                      key={chunk.id}
+                      type="button"
+                      onClick={() => {
+                        if (chunk.page_number !== null) {
+                          goToPage(chunk.page_number);
+                        }
+                        setActiveTab('document');
+                      }}
+                      className="w-full text-left rounded-[var(--control-radius)] border border-[var(--color-border)] surface-paper hover:border-[var(--color-border-strong)] p-2.5 space-y-1 transition-colors duration-150"
+                    >
+                      <div className="flex items-center justify-between gap-2 font-mono text-[10px]">
+                        <span className="truncate text-[var(--color-cyan)]">
+                          {chunk.section_heading ||
+                            `Passage ${chunk.chunk_index + 1}`}
+                        </span>
+                        {chunk.page_number !== null && (
+                          <span className="shrink-0 text-[var(--color-accent)]">
+                            p.{chunk.page_number}
+                          </span>
+                        )}
+                      </div>
+                      <p className="line-clamp-2 text-[11px] leading-snug text-[var(--color-ink-secondary)]">
+                        {chunk.content}
+                      </p>
+                    </button>
+                  ))}
+                </div>
               )}
             </div>
+          )}
+        </div>
+      ) : activeTab === 'visuals' ? (
+        /* Extracted Visual Assets Gallery Tab */
+        <div className="flex-1 overflow-y-auto surface-concrete p-4 space-y-3">
+          {activeDocumentId && visualErrors[activeDocumentId] ? (
+            <div
+              role="alert"
+              className="rounded-[var(--panel-radius)] border border-[var(--color-accent-border)] bg-[var(--color-accent-soft)] p-3.5 flex items-start gap-2 text-xs text-[var(--color-accent)]"
+            >
+              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+              <span>{visualErrors[activeDocumentId]}</span>
+            </div>
+          ) : docVisuals.length === 0 ? (
+            <div className="rounded-[var(--panel-radius)] border border-[var(--color-border)] surface-paper p-4 space-y-1.5">
+              <div className="flex items-center gap-2 font-mono text-[11px] text-[var(--color-cyan)]">
+                <ImageIcon className="h-3.5 w-3.5" strokeWidth={1.5} />
+                <span>No Extracted Visuals</span>
+              </div>
+              <p className="text-xs leading-relaxed text-[var(--color-ink-secondary)]">
+                This document has 0 extracted diagrams, figures, or OCR page
+                scans.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {docVisuals.map((visual) => {
+                const imgUrl = visualImageUrls[visual.id];
+                const imgErr = visualImageErrors[visual.id];
+                return (
+                  <article
+                    key={visual.id}
+                    className="rounded-[var(--panel-radius)] border border-[var(--color-border)] surface-paper overflow-hidden"
+                  >
+                    <div className="px-3 py-2 border-b border-[var(--color-border)] flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 font-mono text-[10px]">
+                        {visual.page_number !== null && (
+                          <span className="rounded-[2px] border border-[var(--color-border-strong)] px-1.5 py-0.5 text-[var(--color-cyan)]">
+                            Page {visual.page_number}
+                          </span>
+                        )}
+                        <span className="uppercase text-[var(--color-ink-secondary)]">
+                          {visual.element_type.replace('_', ' ')}
+                        </span>
+                      </div>
+                      {imgUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setZoomedVisual(visual)}
+                          aria-label={`Expand visual from page ${visual.page_number ?? 1}`}
+                          className="p-1 rounded-[2px] text-[var(--color-ink-secondary)] hover:text-[var(--color-cyan)] transition-colors duration-150"
+                        >
+                          <Maximize2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                        </button>
+                      )}
+                    </div>
 
-            <blockquote className="max-h-24 overflow-y-auto rounded-[var(--control-radius)] border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-2.5 py-2 text-[11px] leading-relaxed text-[var(--color-ink-primary)] whitespace-pre-wrap">
-              {selectedCitation.quote}
-            </blockquote>
-          </div>
+                    <div className="bg-[#0A0B0C] p-2 flex items-center justify-center min-h-[120px]">
+                      {imgErr ? (
+                        <span className="font-mono text-[11px] text-[var(--color-accent)]">
+                          {imgErr}
+                        </span>
+                      ) : !imgUrl ? (
+                        <div className="flex items-center gap-2 font-mono text-[11px] text-[var(--color-cyan)]">
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--color-accent)]" />
+                          <span>Loading image...</span>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setZoomedVisual(visual)}
+                          className="w-full flex items-center justify-center focus:outline-none"
+                        >
+                          <img
+                            src={imgUrl}
+                            alt={
+                              visual.description ||
+                              `Extracted visual from page ${visual.page_number ?? 1}`
+                            }
+                            className="max-h-48 w-auto object-contain rounded-[2px]"
+                          />
+                        </button>
+                      )}
+                    </div>
+
+                    {(visual.description || visual.extracted_text) && (
+                      <div className="px-3 py-2.5 border-t border-[var(--color-border)] space-y-1">
+                        {visual.description && (
+                          <p className="text-xs leading-relaxed text-[var(--color-ink-primary)]">
+                            {visual.description}
+                          </p>
+                        )}
+                        {!visual.description && visual.extracted_text && (
+                          <p className="text-[11px] leading-relaxed text-[var(--color-ink-secondary)] line-clamp-4">
+                            {visual.extracted_text}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : (
+        /* Document / Page Tab */
+        <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+          {/* Pinned Verified Citation Metadata + Excerpt (when citation is active) */}
+          {selectedCitation ? (
+            <div className="border-b border-[var(--color-border)] bg-[var(--color-bg-canvas)]/75 px-3.5 py-3 space-y-2 shrink-0">
+              <div className="flex items-center justify-between gap-2 min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {docFormat === 'pptx' ? (
+                    <Presentation
+                      className="h-3.5 w-3.5 shrink-0 text-[var(--color-cyan)]"
+                      strokeWidth={1.5}
+                    />
+                  ) : (
+                    <FileText
+                      className="h-3.5 w-3.5 shrink-0 text-[var(--color-cyan)]"
+                      strokeWidth={1.5}
+                    />
+                  )}
+                  <h3
+                    title={selectedCitation.document_title}
+                    className="truncate text-xs font-medium text-[var(--color-ink-display)]"
+                  >
+                    {selectedCitation.document_title}
+                  </h3>
+                </div>
+                {selectedCitation.page_number !== null && (
+                  <button
+                    type="button"
+                    onClick={() => goToPage(selectedCitation.page_number ?? 1)}
+                    title={
+                      docFormat === 'pptx'
+                        ? 'Jump to cited slide'
+                        : 'Jump to cited page'
+                    }
+                    className="shrink-0 rounded-[2px] border border-[var(--color-border-strong)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--color-cyan)] hover:border-[var(--color-accent)] hover:text-[var(--color-accent)] transition-colors duration-150"
+                  >
+                    {docFormat === 'pptx'
+                      ? `Slide ${selectedCitation.page_number}`
+                      : `Cited p.${selectedCitation.page_number}`}
+                  </button>
+                )}
+              </div>
+
+              <blockquote className="max-h-24 overflow-y-auto rounded-[var(--control-radius)] border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-2.5 py-2 text-[11px] leading-relaxed text-[var(--color-ink-primary)] whitespace-pre-wrap">
+                {selectedCitation.quote}
+              </blockquote>
+            </div>
+          ) : (
+            <div className="border-b border-[var(--color-border)] bg-[var(--color-bg-canvas)]/75 px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <FileText
+                  className="h-3.5 w-3.5 shrink-0 text-[var(--color-cyan)]"
+                  strokeWidth={1.5}
+                />
+                <h3
+                  title={activeDocTitle}
+                  className="truncate text-xs font-medium text-[var(--color-ink-display)]"
+                >
+                  {activeDocTitle}
+                </h3>
+              </div>
+              <span className="font-mono text-[10px] text-[var(--color-ink-secondary)] shrink-0">
+                Source preview
+              </span>
+            </div>
+          )}
 
           {/* Compact PDF Toolbar */}
           {!isNonPdf && (
@@ -802,13 +1464,13 @@ export function EvidenceViewer() {
                   />
                   <span>Loading source passages...</span>
                 </div>
-              ) : citationDocId && chunkErrors[citationDocId] ? (
+              ) : activeDocumentId && chunkErrors[activeDocumentId] ? (
                 <div
                   role="alert"
                   className="rounded-[var(--panel-radius)] border border-[var(--color-accent-border)] bg-[var(--color-accent-soft)] p-3.5 flex items-start gap-2 text-xs text-[var(--color-accent)]"
                 >
                   <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-                  <span>{chunkErrors[citationDocId]}</span>
+                  <span>{chunkErrors[activeDocumentId]}</span>
                 </div>
               ) : docFormat === 'pptx' && activeSlide ? (
                 <div className="rounded-[var(--panel-radius)] border border-[var(--color-border-strong)] surface-paper p-4 space-y-3">
@@ -878,8 +1540,7 @@ export function EvidenceViewer() {
                 </div>
               ) : (
                 <div className="rounded-[var(--panel-radius)] border border-[var(--color-border)] surface-paper p-4 text-xs text-[var(--color-ink-secondary)]">
-                  No extracted text chunks available for this document; the
-                  verified excerpt remains visible above.
+                  No extracted text chunks available for this document yet.
                 </div>
               )
             ) : isLoadingBlob ? (
@@ -907,14 +1568,14 @@ export function EvidenceViewer() {
                   file={activeDocState.url}
                   onLoadSuccess={({ numPages: nextTotal }) => {
                     setLoadedPdf((prev) =>
-                      prev && prev.docId === citationDocId
+                      prev && prev.docId === activeDocumentId
                         ? { ...prev, numPages: nextTotal, error: null }
                         : prev,
                     );
                   }}
                   onLoadError={(err) => {
                     setLoadedPdf((prev) =>
-                      prev && prev.docId === citationDocId
+                      prev && prev.docId === activeDocumentId
                         ? {
                             ...prev,
                             error:
@@ -999,6 +1660,55 @@ export function EvidenceViewer() {
                 )}
               </div>
             ) : null}
+          </div>
+        </div>
+      )}
+
+      {/* Smoked-Glass Visual Zoom Modal */}
+      {zoomedVisual && visualImageUrls[zoomedVisual.id] && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0a0b0c]/85 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Expanded visual asset"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setZoomedVisual(null);
+          }}
+        >
+          <div className="max-w-4xl w-full rounded-[var(--panel-radius)] border surface-smoked-glass overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-[var(--color-border)] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 font-mono text-xs text-[var(--color-cyan)]">
+                {zoomedVisual.page_number !== null && (
+                  <span>Page {zoomedVisual.page_number}</span>
+                )}
+                <span className="uppercase text-[var(--color-ink-secondary)]">
+                  · {zoomedVisual.element_type.replace('_', ' ')}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setZoomedVisual(null)}
+                aria-label="Close expanded visual"
+                className="p-1 text-[var(--color-ink-secondary)] hover:text-[var(--color-ink-display)]"
+              >
+                <X className="h-4 w-4" strokeWidth={1.5} />
+              </button>
+            </div>
+            <div className="bg-[#0A0B0C] p-4 flex items-center justify-center max-h-[75vh] overflow-auto">
+              <img
+                src={visualImageUrls[zoomedVisual.id]}
+                alt={
+                  zoomedVisual.description ||
+                  `Expanded visual from page ${zoomedVisual.page_number ?? 1}`
+                }
+                className="max-h-[68vh] w-auto object-contain"
+              />
+            </div>
+            {zoomedVisual.description && (
+              <div className="px-4 py-3 border-t border-[var(--color-border)] text-xs leading-relaxed text-[var(--color-ink-primary)]">
+                {zoomedVisual.description}
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -324,9 +324,14 @@ export const api = {
         },
       );
     },
-    get(workspaceId: string, datasetId: string): Promise<CsvDatasetResponse> {
+    get(
+      workspaceId: string,
+      datasetId: string,
+      signal?: AbortSignal,
+    ): Promise<CsvDatasetResponse> {
       return request<CsvDatasetResponse>(
         `/workspaces/${workspaceId}/datasets/${datasetId}`,
+        { signal },
       );
     },
     delete(workspaceId: string, datasetId: string): Promise<void> {
