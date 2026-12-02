@@ -8,7 +8,7 @@ import {
 } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { api, ApiError } from '../lib/api';
-import type { WorkspaceResponse } from '../types/api';
+import type { CitationResponse, WorkspaceResponse } from '../types/api';
 import {
   WorkspaceContext,
   type SelectedSource,
@@ -34,6 +34,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     string | null
   >(null);
   const [selectedSource, setSelectedSource] = useState<SelectedSource>(null);
+  const [selectedCitation, setSelectedCitation] =
+    useState<CitationResponse | null>(null);
   const [isEvidenceOpen, setIsEvidenceOpen] = useState<boolean>(true);
 
   const fetchSeqRef = useRef(0);
@@ -67,6 +69,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
       if (activeIdRef.current !== nextId) {
         setSelectedSource(null);
+        setSelectedCitation(null);
       }
       setActiveWorkspaceIdState(nextId);
       persistWorkspaceId(email, nextId);
@@ -113,6 +116,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setWorkspaces([]);
       setActiveWorkspaceIdState(null);
       setSelectedSource(null);
+      setSelectedCitation(null);
       setError(null);
       setLoading(false);
       return;
@@ -144,12 +148,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     (workspaceId: string | null) => {
       if (activeIdRef.current !== workspaceId) {
         setSelectedSource(null);
+        setSelectedCitation(null);
       }
       setActiveWorkspaceIdState(workspaceId);
       persistWorkspaceId(userEmail, workspaceId);
     },
     [userEmail, persistWorkspaceId],
   );
+
+  const selectCitation = useCallback((citation: CitationResponse | null) => {
+    setSelectedCitation(citation);
+    if (citation !== null) {
+      setIsEvidenceOpen(true);
+    }
+  }, []);
 
   const createWorkspace = useCallback(
     async (
@@ -165,6 +177,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setWorkspaces((prev) => [...prev, created]);
       setActiveWorkspaceIdState(created.id);
       setSelectedSource(null);
+      setSelectedCitation(null);
       persistWorkspaceId(userEmail, created.id);
       return created;
     },
@@ -180,6 +193,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         const nextId = remaining[0]?.id ?? null;
         setActiveWorkspaceIdState(nextId);
         setSelectedSource(null);
+        setSelectedCitation(null);
         persistWorkspaceId(userEmail, nextId);
       }
     },
@@ -203,9 +217,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       activeWorkspaceId,
       activeWorkspace,
       selectedSource,
+      selectedCitation,
       isEvidenceOpen,
       setActiveWorkspaceId,
       setSelectedSource,
+      selectCitation,
       toggleEvidence,
       setEvidenceOpen: setIsEvidenceOpen,
       refreshWorkspaces,
@@ -219,8 +235,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       activeWorkspaceId,
       activeWorkspace,
       selectedSource,
+      selectedCitation,
       isEvidenceOpen,
       setActiveWorkspaceId,
+      selectCitation,
       toggleEvidence,
       refreshWorkspaces,
       createWorkspace,

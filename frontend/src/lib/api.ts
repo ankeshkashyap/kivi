@@ -1,5 +1,12 @@
 import type {
+  ChatRequest,
+  ChatResponse,
+  ConversationCreate,
+  ConversationDetailResponse,
+  ConversationResponse,
   CsvDatasetResponse,
+  CsvQueryRequest,
+  CsvQueryResponse,
   DocumentChunkResponse,
   DocumentResponse,
   DocumentUploadResponse,
@@ -245,6 +252,76 @@ export const api = {
       return request<void>(
         `/workspaces/${workspaceId}/datasets/${datasetId}`,
         { method: 'DELETE' },
+      );
+    },
+    query(
+      workspaceId: string,
+      datasetId: string,
+      payload: CsvQueryRequest,
+      signal?: AbortSignal,
+    ): Promise<CsvQueryResponse> {
+      return request<CsvQueryResponse>(
+        `/workspaces/${workspaceId}/datasets/${datasetId}/query`,
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+          signal,
+        },
+      );
+    },
+  },
+
+  conversations: {
+    list(
+      workspaceId: string,
+      signal?: AbortSignal,
+    ): Promise<ConversationResponse[]> {
+      return request<ConversationResponse[]>(
+        `/workspaces/${workspaceId}/conversations`,
+        { signal },
+      );
+    },
+    create(
+      workspaceId: string,
+      payload: ConversationCreate = {},
+    ): Promise<ConversationResponse> {
+      return request<ConversationResponse>(
+        `/workspaces/${workspaceId}/conversations`,
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        },
+      );
+    },
+    get(
+      workspaceId: string,
+      conversationId: string,
+      signal?: AbortSignal,
+    ): Promise<ConversationDetailResponse> {
+      return request<ConversationDetailResponse>(
+        `/workspaces/${workspaceId}/conversations/${conversationId}`,
+        { signal },
+      );
+    },
+    delete(workspaceId: string, conversationId: string): Promise<void> {
+      return request<void>(
+        `/workspaces/${workspaceId}/conversations/${conversationId}`,
+        { method: 'DELETE' },
+      );
+    },
+    sendMessage(
+      workspaceId: string,
+      conversationId: string,
+      payload: ChatRequest,
+      signal?: AbortSignal,
+    ): Promise<ChatResponse> {
+      return request<ChatResponse>(
+        `/workspaces/${workspaceId}/conversations/${conversationId}/messages`,
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+          signal,
+        },
       );
     },
   },

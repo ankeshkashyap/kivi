@@ -1,5 +1,5 @@
 import { createContext } from 'react';
-import type { WorkspaceResponse } from '../types/api';
+import type { CitationResponse, WorkspaceResponse } from '../types/api';
 
 export type SelectedSource = {
   kind: 'document' | 'dataset';
@@ -13,9 +13,11 @@ export interface WorkspaceContextValue {
   activeWorkspaceId: string | null;
   activeWorkspace: WorkspaceResponse | null;
   selectedSource: SelectedSource;
+  selectedCitation: CitationResponse | null;
   isEvidenceOpen: boolean;
   setActiveWorkspaceId: (workspaceId: string | null) => void;
   setSelectedSource: (source: SelectedSource) => void;
+  selectCitation: (citation: CitationResponse | null) => void;
   toggleEvidence: () => void;
   setEvidenceOpen: (open: boolean) => void;
   refreshWorkspaces: () => Promise<void>;
