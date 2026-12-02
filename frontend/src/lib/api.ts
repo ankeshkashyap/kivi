@@ -10,6 +10,7 @@ import type {
   DocumentChunkResponse,
   DocumentResponse,
   DocumentUploadResponse,
+  DocumentVisualResponse,
   IngestionJobResponse,
   TokenResponse,
   UserResponse,
@@ -124,6 +125,53 @@ async function request<T>(
   return parsedBody as T;
 }
 
+async function requestBlob(path: string, signal?: AbortSignal): Promise<Blob> {
+  const headers = new Headers();
+  if (authToken) {
+    headers.set('Authorization', `Bearer ${authToken}`);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      method: 'GET',
+      headers,
+      signal,
+    });
+  } catch (err: unknown) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
+    throw new ApiError(
+      'Unable to reach Kivi backend. Ensure the API server is running.',
+      0,
+    );
+  }
+
+  if (response.status === 401 && unauthorizedHandler) {
+    unauthorizedHandler();
+  }
+
+  if (!response.ok) {
+    let parsedBody: unknown = null;
+    const contentType = response.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      try {
+        parsedBody = await response.json();
+      } catch {
+        parsedBody = null;
+      }
+    }
+    const message = parseErrorDetail(
+      parsedBody,
+      `Request failed with status ${response.status}`,
+    );
+    throw new ApiError(message, response.status);
+  }
+
+  return response.blob();
+}
+
 export const api = {
   auth: {
     register(email: string, password: string): Promise<UserResponse> {
@@ -209,9 +257,42 @@ export const api = {
     listChunks(
       workspaceId: string,
       documentId: string,
+      signal?: AbortSignal,
     ): Promise<DocumentChunkResponse[]> {
       return request<DocumentChunkResponse[]>(
         `/workspaces/${workspaceId}/documents/${documentId}/chunks`,
+        { signal },
+      );
+    },
+    getFileBlob(
+      workspaceId: string,
+      documentId: string,
+      signal?: AbortSignal,
+    ): Promise<Blob> {
+      return requestBlob(
+        `/workspaces/${workspaceId}/documents/${documentId}/file`,
+        signal,
+      );
+    },
+    listVisuals(
+      workspaceId: string,
+      documentId: string,
+      signal?: AbortSignal,
+    ): Promise<DocumentVisualResponse[]> {
+      return request<DocumentVisualResponse[]>(
+        `/workspaces/${workspaceId}/documents/${documentId}/visuals`,
+        { signal },
+      );
+    },
+    getVisualImageBlob(
+      workspaceId: string,
+      documentId: string,
+      visualId: string,
+      signal?: AbortSignal,
+    ): Promise<Blob> {
+      return requestBlob(
+        `/workspaces/${workspaceId}/documents/${documentId}/visuals/${visualId}/image`,
+        signal,
       );
     },
     delete(workspaceId: string, documentId: string): Promise<void> {

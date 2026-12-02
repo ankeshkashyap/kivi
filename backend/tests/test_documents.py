@@ -8,19 +8,22 @@ Uses:
 
 from __future__ import annotations
 
+import hashlib
 import io
 import uuid
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
+import pymupdf
 import pytest
+from PIL import Image
 from fastapi import status
 from fastapi.testclient import TestClient
 
 from config import Settings, settings
 from conftest import TestingSessionLocal
 from main import app
-from models import Document, DocumentChunk, IngestionJob, User, Workspace
+from models import Document, DocumentChunk, DocumentVisual, IngestionJob, User, Workspace
 from routers.auth import create_access_token, get_current_user
 
 client = TestClient(app)
@@ -755,3 +758,164 @@ def test_settings_rejects_invalid_retrieval_config(
     monkeypatch.setenv("HYBRID_CANDIDATE_LIMIT", hybrid_candidate_limit)
     with pytest.raises(ValueError):
         Settings()
+
+
+# ---------------------------------------------------------------------------
+# Evidence file & visual asset read routes (Day 14, Subgoal 1)
+# ---------------------------------------------------------------------------
+
+
+def test_get_document_file_happy_path_and_isolation(upload_dir: Path):
+    """Owner streams original PDF bytes; non-owner receives 404; unauth receives 401."""
+    alice = _make_user("alice@example.com")
+    bob = _make_user("bob@example.com")
+    ws_alice = _make_workspace(alice["token"])
+    pdf_bytes = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n"
+
+    with patch("routers.documents.process_document_task"):
+        up = _upload(alice["token"], ws_alice, "report.pdf", pdf_bytes)
+    doc_id = up.json()["document"]["id"]
+
+    # Owner gets original bytes with PDF media type
+    ok_resp = client.get(
+        f"/workspaces/{ws_alice}/documents/{doc_id}/file",
+        headers={"Authorization": f"Bearer {alice['token']}"},
+    )
+    assert ok_resp.status_code == status.HTTP_200_OK
+    assert ok_resp.headers["content-type"].startswith("application/pdf")
+    assert ok_resp.content == pdf_bytes
+
+    # Cross-user access -> 404 (no enumeration)
+    bob_resp = client.get(
+        f"/workspaces/{ws_alice}/documents/{doc_id}/file",
+        headers={"Authorization": f"Bearer {bob['token']}"},
+    )
+    assert bob_resp.status_code == status.HTTP_404_NOT_FOUND
+
+    # Unauthenticated -> 401
+    unauth_resp = client.get(f"/workspaces/{ws_alice}/documents/{doc_id}/file")
+    assert unauth_resp.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_get_document_file_rejects_path_outside_upload_dir(upload_dir: Path):
+    """Document rows pointing outside UPLOAD_DIR are blocked with 404."""
+    alice = _make_user("alice@example.com")
+    ws_alice = _make_workspace(alice["token"])
+
+    with patch("routers.documents.process_document_task"):
+        up = _upload(alice["token"], ws_alice, "safe.pdf", b"%PDF-1.4\nsafe\n")
+    doc_id = uuid.UUID(up.json()["document"]["id"])
+
+    outside_file = upload_dir.parent / "secret_escape.pdf"
+    outside_file.write_bytes(b"%PDF-1.4\nsecret\n")
+
+    db = TestingSessionLocal()
+    try:
+        doc = db.get(Document, doc_id)
+        assert doc is not None
+        doc.storage_path = str(outside_file)
+        db.commit()
+    finally:
+        db.close()
+
+    resp = client.get(
+        f"/workspaces/{ws_alice}/documents/{doc_id}/file",
+        headers={"Authorization": f"Bearer {alice['token']}"},
+    )
+    assert resp.status_code == status.HTTP_404_NOT_FOUND
+
+
+def test_list_visuals_and_stream_visual_image(upload_dir: Path):
+    """Owner lists DocumentVisual records and streams PNG/embedded image bytes cleanly."""
+    alice = _make_user("alice@example.com")
+    bob = _make_user("bob@example.com")
+    ws_alice = _make_workspace(alice["token"])
+
+    # Create a real 1-page PDF containing a small embedded PNG image
+    img_buf = io.BytesIO()
+    Image.new("RGB", (16, 16), color=(26, 225, 232)).save(img_buf, format="PNG")
+    raw_png = img_buf.getvalue()
+
+    pdf_doc = pymupdf.open()
+    page = pdf_doc.new_page(width=200, height=200)
+    page.insert_image(pymupdf.Rect(20, 20, 80, 80), stream=raw_png)
+    pdf_bytes = pdf_doc.tobytes()
+    extracted_xref = page.get_images(full=True)[0][0]
+    extracted_img = pdf_doc.extract_image(extracted_xref)["image"]
+    extracted_hash = hashlib.sha256(extracted_img).hexdigest()
+    pdf_doc.close()
+
+    with patch("routers.documents.process_document_task"):
+        up = _upload(alice["token"], ws_alice, "visuals.pdf", pdf_bytes)
+    doc_id = uuid.UUID(up.json()["document"]["id"])
+    ws_uuid = uuid.UUID(ws_alice)
+
+    db = TestingSessionLocal()
+    try:
+        scan = DocumentVisual(
+            workspace_id=ws_uuid,
+            document_id=doc_id,
+            page_number=1,
+            element_type="page_scan",
+            content_hash="scan-hash-1",
+            extracted_text="OCR text",
+            description=None,
+            model_name=None,
+        )
+        embedded = DocumentVisual(
+            workspace_id=ws_uuid,
+            document_id=doc_id,
+            page_number=1,
+            element_type="image",
+            content_hash=extracted_hash,
+            extracted_text=None,
+            description="Cyan calibration block diagram.",
+            model_name="gemini-3.8-flash",
+        )
+        db.add_all([scan, embedded])
+        db.commit()
+        db.refresh(scan)
+        db.refresh(embedded)
+        scan_id = str(scan.id)
+        embedded_id = str(embedded.id)
+    finally:
+        db.close()
+
+    list_resp = client.get(
+        f"/workspaces/{ws_alice}/documents/{doc_id}/visuals",
+        headers={"Authorization": f"Bearer {alice['token']}"},
+    )
+    assert list_resp.status_code == status.HTTP_200_OK
+    visuals = list_resp.json()
+    assert len(visuals) == 2
+    assert {v["element_type"] for v in visuals} == {"page_scan", "image"}
+
+    # Stream page_scan PNG
+    scan_img = client.get(
+        f"/workspaces/{ws_alice}/documents/{doc_id}/visuals/{scan_id}/image",
+        headers={"Authorization": f"Bearer {alice['token']}"},
+    )
+    assert scan_img.status_code == status.HTTP_200_OK
+    assert scan_img.headers["content-type"].startswith("image/png")
+    assert len(scan_img.content) > 0
+
+    # Stream embedded image matched by content_hash
+    emb_img = client.get(
+        f"/workspaces/{ws_alice}/documents/{doc_id}/visuals/{embedded_id}/image",
+        headers={"Authorization": f"Bearer {alice['token']}"},
+    )
+    assert emb_img.status_code == status.HTTP_200_OK
+    assert emb_img.headers["content-type"].startswith("image/")
+    assert emb_img.content == extracted_img
+
+    # Non-owner blocked with 404
+    bob_list = client.get(
+        f"/workspaces/{ws_alice}/documents/{doc_id}/visuals",
+        headers={"Authorization": f"Bearer {bob['token']}"},
+    )
+    assert bob_list.status_code == status.HTTP_404_NOT_FOUND
+    bob_img = client.get(
+        f"/workspaces/{ws_alice}/documents/{doc_id}/visuals/{embedded_id}/image",
+        headers={"Authorization": f"Bearer {bob['token']}"},
+    )
+    assert bob_img.status_code == status.HTTP_404_NOT_FOUND

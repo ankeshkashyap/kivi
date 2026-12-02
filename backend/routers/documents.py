@@ -9,18 +9,21 @@ import uuid
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
+from fastapi.responses import FileResponse
+import pymupdf
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from routers.auth import get_current_user
 from config import settings
 from database import get_db
-from models import Document, DocumentChunk, IngestionJob, User, Workspace
+from models import Document, DocumentChunk, DocumentVisual, IngestionJob, User, Workspace
 from schemas import (
     DocumentChunkResponse,
     DocumentResponse,
     DocumentUploadResponse,
+    DocumentVisualResponse,
     IngestionJobResponse,
 )
 from tasks import process_document_task
@@ -41,6 +44,26 @@ MAGIC_BYTES: dict[str, bytes] = {
 }
 
 CHUNK_SIZE = 64 * 1024  # 64 KB
+
+_DOCUMENT_MEDIA_TYPES: dict[str, str] = {
+    "pdf": "application/pdf",
+    "txt": "text/plain; charset=utf-8",
+    "md": "text/markdown; charset=utf-8",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "csv": "text/csv; charset=utf-8",
+}
+
+_IMAGE_MEDIA_TYPES: dict[str, str] = {
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "webp": "image/webp",
+    "gif": "image/gif",
+    "bmp": "image/bmp",
+    "tiff": "image/tiff",
+    "tif": "image/tiff",
+}
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -297,17 +320,13 @@ def delete_document(
     storage_path.unlink(missing_ok=True)
 
 
-@router.get(
-    "/documents/{document_id}/chunks",
-    response_model=list[DocumentChunkResponse],
-)
-def list_document_chunks(
+def _get_owned_document(
     workspace_id: uuid.UUID,
     document_id: uuid.UUID,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-) -> list[DocumentChunk]:
-    """List extracted chunks for a workspace document ordered by chunk_index."""
+    db: Session,
+    current_user: User,
+) -> Document:
+    """Return a document only if its workspace is owned by current_user, else 404."""
     _get_owned_workspace(workspace_id, db, current_user)
     document = db.execute(
         select(Document).where(
@@ -320,6 +339,78 @@ def list_document_chunks(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Document not found",
         )
+    return document
+
+
+def _resolve_safe_document_path(document: Document) -> Path:
+    """Verify document storage_path stays inside UPLOAD_DIR and exists on disk."""
+    upload_root = Path(settings.upload_dir).resolve()
+    file_path = Path(document.storage_path).resolve()
+    if not file_path.is_relative_to(upload_root) or not file_path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document file not found",
+        )
+    return file_path
+
+
+def _extract_visual_bytes(
+    pdf_path: Path,
+    visual: DocumentVisual,
+) -> tuple[bytes, str] | None:
+    """Resolve PNG/JPEG bytes from a workspace PDF for a DocumentVisual record."""
+    try:
+        pdf_doc = pymupdf.open(str(pdf_path))
+    except Exception:
+        return None
+
+    try:
+        if pdf_doc.needs_pass or len(pdf_doc) == 0:
+            return None
+
+        if visual.element_type == "page_scan" and visual.page_number is not None:
+            page_idx = visual.page_number - 1
+            if 0 <= page_idx < len(pdf_doc):
+                pix = pdf_doc[page_idx].get_pixmap(dpi=150)
+                return pix.tobytes("png"), "image/png"
+            return None
+
+        page_indices = (
+            [visual.page_number - 1]
+            if visual.page_number is not None and 1 <= visual.page_number <= len(pdf_doc)
+            else list(range(len(pdf_doc)))
+        )
+        for page_idx in page_indices:
+            for img_info in pdf_doc[page_idx].get_images(full=True):
+                xref = img_info[0]
+                try:
+                    extracted = pdf_doc.extract_image(xref)
+                except Exception:
+                    continue
+                img_bytes = extracted.get("image") if extracted else None
+                if not img_bytes:
+                    continue
+                if hashlib.sha256(img_bytes).hexdigest() == visual.content_hash:
+                    ext = str(extracted.get("ext") or "png").lower()
+                    media_type = _IMAGE_MEDIA_TYPES.get(ext, "application/octet-stream")
+                    return img_bytes, media_type
+        return None
+    finally:
+        pdf_doc.close()
+
+
+@router.get(
+    "/documents/{document_id}/chunks",
+    response_model=list[DocumentChunkResponse],
+)
+def list_document_chunks(
+    workspace_id: uuid.UUID,
+    document_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[DocumentChunk]:
+    """List extracted chunks for a workspace document ordered by chunk_index."""
+    _get_owned_document(workspace_id, document_id, db, current_user)
 
     result = db.execute(
         select(DocumentChunk)
@@ -330,3 +421,91 @@ def list_document_chunks(
         .order_by(DocumentChunk.chunk_index.asc())
     )
     return list(result.scalars().all())
+
+
+@router.get("/documents/{document_id}/file")
+def get_document_file(
+    workspace_id: uuid.UUID,
+    document_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> FileResponse:
+    """Serve the original uploaded document bytes for an owned workspace."""
+    document = _get_owned_document(workspace_id, document_id, db, current_user)
+    file_path = _resolve_safe_document_path(document)
+    media_type = _DOCUMENT_MEDIA_TYPES.get(
+        document.file_type.lower(), "application/octet-stream"
+    )
+    return FileResponse(
+        path=file_path,
+        media_type=media_type,
+        filename=document.filename,
+        content_disposition_type="inline",
+    )
+
+
+@router.get(
+    "/documents/{document_id}/visuals",
+    response_model=list[DocumentVisualResponse],
+)
+def list_document_visuals(
+    workspace_id: uuid.UUID,
+    document_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[DocumentVisual]:
+    """List extracted visuals and OCR page scans for an owned document."""
+    _get_owned_document(workspace_id, document_id, db, current_user)
+    rows = db.execute(
+        select(DocumentVisual)
+        .where(
+            DocumentVisual.document_id == document_id,
+            DocumentVisual.workspace_id == workspace_id,
+        )
+        .order_by(
+            DocumentVisual.page_number.asc().nulls_last(),
+            DocumentVisual.created_at.asc(),
+        )
+    ).scalars().all()
+    return list(rows)
+
+
+@router.get("/documents/{document_id}/visuals/{visual_id}/image")
+def get_document_visual_image(
+    workspace_id: uuid.UUID,
+    document_id: uuid.UUID,
+    visual_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> Response:
+    """Stream extracted diagram or page-scan image bytes for an owned document."""
+    document = _get_owned_document(workspace_id, document_id, db, current_user)
+    visual = db.execute(
+        select(DocumentVisual).where(
+            DocumentVisual.id == visual_id,
+            DocumentVisual.document_id == document_id,
+            DocumentVisual.workspace_id == workspace_id,
+        )
+    ).scalar_one_or_none()
+    if visual is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Visual asset not found",
+        )
+
+    if document.file_type.lower() != "pdf":
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Visual asset image not found",
+        )
+
+    file_path = _resolve_safe_document_path(document)
+    resolved = _extract_visual_bytes(file_path, visual)
+    if resolved is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Visual asset image not found",
+        )
+
+    img_bytes, media_type = resolved
+    return Response(content=img_bytes, media_type=media_type)

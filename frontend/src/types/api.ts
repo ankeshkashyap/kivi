@@ -80,6 +80,19 @@ export interface DocumentChunkResponse {
   created_at: string;
 }
 
+export interface DocumentVisualResponse {
+  id: string;
+  workspace_id: string;
+  document_id: string;
+  page_number: number | null;
+  element_type: 'image' | 'page_scan' | string;
+  content_hash: string;
+  extracted_text: string | null;
+  description: string | null;
+  model_name: string | null;
+  created_at: string;
+}
+
 export type CsvLogicalType =
   | 'numeric'
   | 'categorical'
