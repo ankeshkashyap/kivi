@@ -236,7 +236,13 @@ export interface AnalyticalPlan {
   chart_type: ChartType | null;
 }
 
-export type AnalyticalRowValue = string | number | boolean | null;
+export type AnalyticalRowValue =
+  | string
+  | number
+  | boolean
+  | null
+  | Record<string, unknown>
+  | Array<Record<string, unknown>>;
 export type AnalyticalRow = Record<string, AnalyticalRowValue>;
 
 export interface ChartSpec {
