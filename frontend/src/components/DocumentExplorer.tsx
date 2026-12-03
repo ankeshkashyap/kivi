@@ -1,12 +1,12 @@
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import {
   AlertCircle,
   ChevronDown,
   ChevronRight,
   Database,
   FileText,
-  Globe,
   Loader2,
+  Plus,
   RefreshCw,
   Trash2,
   Upload,
@@ -83,6 +83,7 @@ export function DocumentExplorer() {
 
   const [uploadingDoc, setUploadingDoc] = useState(false);
   const [uploadingCsv, setUploadingCsv] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [expandedDatasetIds, setExpandedDatasetIds] = useState<
     Record<string, boolean>
@@ -169,10 +170,53 @@ export function DocumentExplorer() {
     }));
   };
 
+  const handleDropFiles = async (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (!file || !activeWorkspaceId) return;
+
+    const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+    setActionError(null);
+    if (ext === 'csv') {
+      setUploadingCsv(true);
+      try {
+        const created = await uploadDataset(file);
+        setSelectedSource({ kind: 'dataset', id: created.id });
+      } catch (err: unknown) {
+        setActionError(
+          err instanceof ApiError ? err.message : 'Failed to upload CSV dataset.',
+        );
+      } finally {
+        setUploadingCsv(false);
+      }
+      return;
+    }
+
+    if (['pdf', 'docx', 'pptx', 'txt', 'md'].includes(ext)) {
+      setUploadingDoc(true);
+      try {
+        const res = await uploadDocument(file);
+        setSelectedSource({ kind: 'document', id: res.document.id });
+      } catch (err: unknown) {
+        setActionError(
+          err instanceof ApiError ? err.message : 'Failed to upload document.',
+        );
+      } finally {
+        setUploadingDoc(false);
+      }
+      return;
+    }
+
+    setActionError('Unsupported file type. Use PDF, DOCX, PPTX, TXT, MD, or CSV.');
+  };
+
+  const hasAnySources = documents.length > 0 || datasets.length > 0;
+
   return (
     <div className="flex flex-col flex-1 h-full min-h-0 overflow-hidden">
       {/* Pane Header */}
-      <div className="h-10 px-4 border-b border-[var(--color-border)] flex items-center justify-between gap-2 shrink-0">
+      <div className="h-12 px-4 border-b border-white/[0.06] flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <FileText
             className="h-3.5 w-3.5 text-[var(--color-cyan)] shrink-0"
@@ -202,7 +246,7 @@ export function DocumentExplorer() {
             disabled={loading}
             aria-label="Refresh workspace sources"
             title="Refresh sources"
-            className="p-1 rounded-[2px] text-[var(--color-ink-secondary)] hover:text-[var(--color-cyan)] disabled:opacity-50 transition-colors duration-150"
+            className="p-1.5 rounded-lg text-[var(--color-ink-secondary)] hover:text-[var(--color-cyan)] disabled:opacity-50 transition-colors duration-150"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`}
@@ -212,96 +256,152 @@ export function DocumentExplorer() {
         </div>
       </div>
 
-      {/* Compact Multi-Source Ingestion Bar */}
-      <div className="p-3 border-b border-[var(--color-border)] space-y-2 shrink-0">
-        <input
-          ref={docInputRef}
-          type="file"
-          accept=".pdf,.docx,.pptx,.txt,.md"
-          onChange={(e) => void handleDocUpload(e)}
-          className="hidden"
-          aria-label="Upload document file"
-        />
-        <input
-          ref={csvInputRef}
-          type="file"
-          accept=".csv"
-          onChange={(e) => void handleCsvUpload(e)}
-          className="hidden"
-          aria-label="Upload CSV dataset file"
-        />
+      {/* Hidden File Inputs (always mounted for drag/click uploads) */}
+      <input
+        ref={docInputRef}
+        type="file"
+        accept=".pdf,.docx,.pptx,.txt,.md"
+        onChange={(e) => void handleDocUpload(e)}
+        className="hidden"
+        aria-label="Upload document file"
+      />
+      <input
+        ref={csvInputRef}
+        type="file"
+        accept=".csv"
+        onChange={(e) => void handleCsvUpload(e)}
+        className="hidden"
+        aria-label="Upload CSV dataset file"
+      />
 
-        <div className="grid grid-cols-2 gap-1.5">
-          <button
-            type="button"
-            disabled={uploadingDoc || !activeWorkspaceId}
-            onClick={() => docInputRef.current?.click()}
-            className="inline-flex items-center justify-center gap-1.5 rounded-[var(--control-radius)] bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] disabled:opacity-60 px-2.5 py-1.5 text-xs font-medium text-[var(--color-accent-ink)] transition-colors duration-150"
-          >
-            {uploadingDoc ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
-            ) : (
-              <Upload className="h-3.5 w-3.5" strokeWidth={1.75} />
-            )}
-            <span>{uploadingDoc ? 'Uploading...' : 'Document'}</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={uploadingCsv || !activeWorkspaceId}
-            onClick={() => csvInputRef.current?.click()}
-            className="inline-flex items-center justify-center gap-1.5 rounded-[var(--control-radius)] border border-[var(--color-border-strong)] bg-[var(--color-bg-canvas)]/80 hover:border-[var(--color-cyan)] disabled:opacity-60 px-2.5 py-1.5 text-xs font-medium text-[var(--color-ink-display)] transition-colors duration-150"
-          >
-            {uploadingCsv ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} />
-            ) : (
-              <Database className="h-3.5 w-3.5 text-[var(--color-cyan)]" strokeWidth={1.5} />
-            )}
-            <span>{uploadingCsv ? 'Uploading...' : 'CSV'}</span>
-          </button>
-        </div>
-
-        <button
-          type="button"
-          disabled
-          title="Webpage URL ingestion endpoint is not yet enabled in backend"
-          className="w-full inline-flex items-center justify-between rounded-[var(--control-radius)] border border-[var(--color-border)] bg-[var(--color-bg-canvas)]/40 px-2.5 py-1 text-[11px] font-mono text-[var(--color-ink-secondary)] opacity-55 cursor-not-allowed"
-        >
-          <span className="inline-flex items-center gap-1.5">
-            <Globe className="h-3 w-3" strokeWidth={1.5} />
-            <span>Web URL</span>
-          </span>
-          <span>Backend pending</span>
-        </button>
-
-        {(actionError || error) && (
-          <div
-            role="alert"
-            className="flex items-start justify-between gap-2 rounded-[var(--control-radius)] border border-[var(--color-accent-border)] bg-[var(--color-accent-soft)] px-2.5 py-1.5 text-[11px] text-[var(--color-accent)]"
-          >
-            <span className="flex items-start gap-1.5 min-w-0">
-              <AlertCircle
-                className="h-3.5 w-3.5 mt-0.5 shrink-0"
-                strokeWidth={1.75}
-              />
-              <span className="break-words">{actionError || error}</span>
-            </span>
-            {actionError && (
+      {/* Compact Upload Bar when workspace has sources (or error banner) */}
+      {(hasAnySources || actionError || error) && (
+        <div className="p-3 border-b border-white/[0.06] space-y-2 shrink-0">
+          {hasAnySources && (
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => setActionError(null)}
-                aria-label="Dismiss error"
-                className="p-0.5 shrink-0 hover:opacity-80"
+                disabled={uploadingDoc || !activeWorkspaceId}
+                onClick={() => docInputRef.current?.click()}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] disabled:opacity-60 px-2.5 py-1.5 text-xs font-medium text-[var(--color-accent-ink)] transition-colors duration-150"
               >
-                <X className="h-3 w-3" strokeWidth={1.5} />
+                {uploadingDoc ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
+                ) : (
+                  <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
+                )}
+                <span>{uploadingDoc ? 'Uploading...' : 'Document'}</span>
               </button>
-            )}
-          </div>
-        )}
-      </div>
 
-      {/* Categorized Source Lists */}
+              <button
+                type="button"
+                disabled={uploadingCsv || !activeWorkspaceId}
+                onClick={() => csvInputRef.current?.click()}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-[#15181C] hover:border-[#1AE1E8]/45 disabled:opacity-60 px-2.5 py-1.5 text-xs font-medium text-[var(--color-ink-display)] transition-colors duration-150"
+              >
+                {uploadingCsv ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} />
+                ) : (
+                  <Database className="h-3.5 w-3.5 text-[var(--color-cyan)]" strokeWidth={1.5} />
+                )}
+                <span>{uploadingCsv ? 'Uploading...' : 'CSV'}</span>
+              </button>
+            </div>
+          )}
+
+          {(actionError || error) && (
+            <div
+              role="alert"
+              className="flex items-start justify-between gap-2 rounded-lg border border-[var(--color-accent-border)] bg-[var(--color-accent-soft)] px-2.5 py-1.5 text-[11px] text-[var(--color-accent)]"
+            >
+              <span className="flex items-start gap-1.5 min-w-0">
+                <AlertCircle
+                  className="h-3.5 w-3.5 mt-0.5 shrink-0"
+                  strokeWidth={1.75}
+                />
+                <span className="break-words">{actionError || error}</span>
+              </span>
+              {actionError && (
+                <button
+                  type="button"
+                  onClick={() => setActionError(null)}
+                  aria-label="Dismiss error"
+                  className="p-0.5 shrink-0 hover:opacity-80"
+                >
+                  <X className="h-3 w-3" strokeWidth={1.5} />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Categorized Source Lists or Single Empty Dropzone */}
       <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-5">
+        {loading && !hasAnySources ? (
+          <div className="py-12 flex items-center justify-center gap-2 font-mono text-xs text-[var(--color-ink-secondary)]">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--color-cyan)]" />
+            <span>Loading sources...</span>
+          </div>
+        ) : !hasAnySources ? (
+          <div className="h-full flex items-center justify-center p-1">
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={(e) => void handleDropFiles(e)}
+              className={`w-full rounded-xl border border-dashed p-5 text-center space-y-3.5 transition-colors duration-150 ${
+                isDragging
+                  ? 'border-[#1AE1E8]/60 bg-[#15181C]'
+                  : 'border-white/10 bg-[#15181C]/65'
+              }`}
+            >
+              <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.04] text-[var(--color-cyan)]">
+                <Upload className="h-4 w-4" strokeWidth={1.5} />
+              </div>
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-[var(--color-ink-display)]">
+                  Drop PDF, DOCX, PPTX, MD, or CSV
+                </p>
+                <p className="text-[11px] text-[var(--color-ink-secondary)]">
+                  Files stay isolated to this workspace.
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={uploadingDoc || !activeWorkspaceId}
+                  onClick={() => docInputRef.current?.click()}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] disabled:opacity-60 px-2.5 py-1.5 text-xs font-medium text-[var(--color-accent-ink)] transition-colors duration-150"
+                >
+                  {uploadingDoc ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
+                  ) : (
+                    <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  )}
+                  <span>{uploadingDoc ? 'Uploading...' : 'Document'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={uploadingCsv || !activeWorkspaceId}
+                  onClick={() => csvInputRef.current?.click()}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-[#0A0B0C]/60 hover:border-[#1AE1E8]/45 disabled:opacity-60 px-2.5 py-1.5 text-xs font-medium text-[var(--color-ink-display)] transition-colors duration-150"
+                >
+                  {uploadingCsv ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} />
+                  ) : (
+                    <Database className="h-3.5 w-3.5 text-[var(--color-cyan)]" strokeWidth={1.5} />
+                  )}
+                  <span>{uploadingCsv ? 'Uploading...' : 'CSV'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <>
         {/* Documents Section */}
         <section aria-labelledby="explorer-docs-heading">
           <div className="flex items-center justify-between mb-2 px-1">
@@ -341,10 +441,10 @@ export function DocumentExplorer() {
                 return (
                   <li
                     key={doc.id}
-                    className={`rounded-[var(--panel-radius)] border transition-colors duration-150 ${
+                    className={`rounded-xl border transition-colors duration-150 ${
                       isSelected
-                        ? 'border-[var(--color-border-strong)] bg-[var(--color-bg-subtle)]'
-                        : 'border-[var(--color-border)] bg-[var(--color-bg-canvas)]/65 hover:border-[var(--color-border-strong)]'
+                        ? 'border-[#1AE1E8]/40 bg-[#15181C]'
+                        : 'border-white/[0.07] bg-[#15181C]/70 hover:border-white/15'
                     }`}
                   >
                     <div className="flex items-start gap-2 p-2.5">
@@ -356,7 +456,7 @@ export function DocumentExplorer() {
                         className="flex-1 min-w-0 text-left space-y-1.5"
                       >
                         <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="shrink-0 rounded-[2px] border border-[var(--color-border)] bg-[var(--color-bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[var(--color-cyan)]">
+                          <span className="shrink-0 rounded-full border border-white/10 bg-[#0A0B0C]/70 px-2 py-0.5 font-mono text-[10px] uppercase text-[var(--color-cyan)]">
                             {doc.file_type}
                           </span>
                           <span className="truncate text-xs font-medium text-[var(--color-ink-display)]">
@@ -370,12 +470,12 @@ export function DocumentExplorer() {
                           </span>
 
                           <span
-                            className={`inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] ${
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] ${
                               isFailed
                                 ? 'border border-[var(--color-accent-border)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]'
                                 : isActive
                                   ? 'border border-[var(--color-accent-border)] text-[var(--color-accent)]'
-                                  : 'border border-[var(--color-border)] text-[var(--color-cyan)]'
+                                  : 'border border-white/10 text-[var(--color-cyan)]'
                             }`}
                           >
                             {isActive && (
@@ -476,10 +576,10 @@ export function DocumentExplorer() {
                 return (
                   <li
                     key={ds.id}
-                    className={`rounded-[var(--panel-radius)] border transition-colors duration-150 ${
+                    className={`rounded-xl border transition-colors duration-150 ${
                       isSelected
-                        ? 'border-[var(--color-border-strong)] bg-[var(--color-bg-subtle)]'
-                        : 'border-[var(--color-border)] bg-[var(--color-bg-canvas)]/65 hover:border-[var(--color-border-strong)]'
+                        ? 'border-[#1AE1E8]/40 bg-[#15181C]'
+                        : 'border-white/[0.07] bg-[#15181C]/70 hover:border-white/15'
                     }`}
                   >
                     <div className="flex items-start gap-1.5 p-2.5">
@@ -586,6 +686,8 @@ export function DocumentExplorer() {
             </ul>
           )}
         </section>
+          </>
+        )}
       </div>
     </div>
   );

@@ -25,9 +25,9 @@
   --kivi-vermilion-tint: rgba(242, 92, 42, 0.14);
   --kivi-vermilion-border: rgba(242, 92, 42, 0.5);
 
-  --kivi-hairline: rgba(103, 167, 172, 0.2);
-  --kivi-hairline-strong: rgba(26, 225, 232, 0.42);
-  --kivi-bevel-highlight: rgba(196, 249, 251, 0.11);
+  --kivi-hairline: rgba(255, 255, 255, 0.08);
+  --kivi-hairline-strong: rgba(26, 225, 232, 0.36);
+  --kivi-bevel-highlight: rgba(196, 249, 251, 0.07);
 
   /* Layer 2: Semantic Tokens */
   --color-bg-canvas: var(--kivi-basalt-950);
@@ -59,8 +59,8 @@
 
   /* Layer 3: Component Tokens */
   --nav-height: 52px;
-  --panel-radius: 4px;
-  --control-radius: 3px;
+  --panel-radius: 12px;
+  --control-radius: 8px;
   --panel-border: 1px solid var(--color-border);
   --panel-shadow: 0 20px 56px rgba(0, 0, 0, 0.68);
   --btn-primary-bg: var(--color-accent);

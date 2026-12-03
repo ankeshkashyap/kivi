@@ -44,15 +44,15 @@ type FeedItem =
     };
 
 const RAG_STARTER_PROMPTS = [
-  'Summarize the key findings across uploaded documents with citations.',
-  'Compare methods, assumptions, and limitations across sources.',
-  'Extract all quantitative metrics and figures grounded in evidence.',
+  'Summarize key findings with citations',
+  'Compare methods and limitations',
+  'Extract key metrics from sources',
 ];
 
 const CSV_STARTER_PROMPTS = [
-  'Summarize column statistics, distributions, and missing values.',
-  'Compare totals across the main categorical breakdown as a chart.',
-  'Show the top 10 rows sorted by the primary numeric metric.',
+  'Summarize distributions and missing values',
+  'Compare totals by main category',
+  'Show top 10 rows by primary metric',
 ];
 
 function isAbortError(err: unknown): boolean {
@@ -515,15 +515,19 @@ export function ChatPanel() {
 
   return (
     <div className="flex flex-1 flex-col h-full min-h-0 overflow-hidden">
-      {/* Compact Top Conversation Bar */}
-      <div className="h-11 px-4 border-b border-[var(--color-border)] surface-paper flex items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <MessageSquare
-            className="h-3.5 w-3.5 text-[var(--color-cyan)] shrink-0"
-            strokeWidth={1.5}
+      {/* Single Sleek 48px Workspace & Thread Header */}
+      <div className="h-12 px-4 sm:px-5 border-b border-white/[0.06] bg-[#111316]/90 flex items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <h1 className="text-sm font-medium text-[var(--color-ink-display)] truncate">
+            {activeWorkspace?.name ?? 'Research Workspace'}
+          </h1>
+
+          <span
+            aria-hidden="true"
+            className="h-3.5 w-px bg-white/10 shrink-0"
           />
 
-          {/* Conversation Selector Dropdown */}
+          {/* Compact Thread Switcher Pill */}
           <div ref={menuRef} className="relative min-w-0">
             <button
               type="button"
@@ -531,17 +535,21 @@ export function ChatPanel() {
               aria-expanded={menuOpen}
               aria-haspopup="listbox"
               disabled={loadingList}
-              className="inline-flex items-center gap-2 max-w-[220px] sm:max-w-[320px] rounded-[var(--control-radius)] border border-[var(--color-border)] bg-[var(--color-bg-canvas)]/85 hover:border-[var(--color-border-strong)] px-2.5 py-1 text-xs font-medium text-[var(--color-ink-display)] transition-colors duration-150"
+              className="inline-flex items-center gap-1.5 max-w-[190px] sm:max-w-[260px] rounded-full border border-white/10 bg-[#0A0B0C]/70 hover:border-[#1AE1E8]/40 px-2.5 py-1 text-xs font-medium text-[var(--color-ink-primary)] hover:text-[var(--color-ink-display)] transition-colors duration-150"
             >
+              <MessageSquare
+                className="h-3 w-3 text-[var(--color-cyan)] shrink-0"
+                strokeWidth={1.5}
+              />
               <span className="truncate">
                 {loadingList
-                  ? 'Loading chats...'
+                  ? 'Loading...'
                   : activeConversation
                     ? activeConversation.title
-                    : 'New research thread'}
+                    : 'New thread'}
               </span>
               <ChevronDown
-                className="h-3.5 w-3.5 shrink-0 text-[var(--color-ink-secondary)]"
+                className="h-3 w-3 shrink-0 text-[var(--color-ink-secondary)]"
                 strokeWidth={1.5}
               />
             </button>
@@ -550,9 +558,9 @@ export function ChatPanel() {
               <div
                 role="listbox"
                 aria-label="Conversations"
-                className="absolute left-0 mt-1.5 w-76 rounded-[var(--panel-radius)] border surface-smoked-glass py-1.5 z-30"
+                className="absolute left-0 mt-1.5 w-76 rounded-xl border border-white/10 surface-smoked-glass py-1.5 z-30"
               >
-                <div className="px-3 py-1 flex items-center justify-between border-b border-[var(--color-border)]">
+                <div className="px-3 py-1 flex items-center justify-between border-b border-white/[0.06]">
                   <span className="font-mono text-[11px] text-[var(--color-ink-secondary)]">
                     Threads ({conversations.length})
                   </span>
@@ -580,8 +588,8 @@ export function ChatPanel() {
                           key={conv.id}
                           className={`px-3 py-1.5 transition-colors duration-150 ${
                             isActive
-                              ? 'bg-[var(--color-bg-subtle)] text-[var(--color-ink-display)]'
-                              : 'text-[var(--color-ink-primary)] hover:bg-[var(--color-bg-elevated)]'
+                              ? 'bg-white/[0.06] text-[var(--color-ink-display)]'
+                              : 'text-[var(--color-ink-primary)] hover:bg-white/[0.04]'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
@@ -613,7 +621,7 @@ export function ChatPanel() {
                                   e.stopPropagation();
                                   setConfirmDeleteId(conv.id);
                                 }}
-                                className="p-1 rounded-[2px] text-[var(--color-ink-secondary)] hover:text-[var(--color-accent)] shrink-0"
+                                className="p-1 rounded-lg text-[var(--color-ink-secondary)] hover:text-[var(--color-accent)] shrink-0"
                               >
                                 <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
                               </button>
@@ -621,7 +629,7 @@ export function ChatPanel() {
                           </div>
 
                           {isConfirming && (
-                            <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-[var(--color-border)] pt-1.5">
+                            <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-white/[0.06] pt-1.5">
                               <span className="font-mono text-[10px] text-[var(--color-ink-primary)]">
                                 Delete thread?
                               </span>
@@ -630,7 +638,7 @@ export function ChatPanel() {
                                   type="button"
                                   disabled={deletingId === conv.id}
                                   onClick={() => setConfirmDeleteId(null)}
-                                  className="px-2 py-0.5 rounded-[2px] border border-[var(--color-border)] font-mono text-[10px] text-[var(--color-ink-secondary)] hover:text-[var(--color-ink-display)]"
+                                  className="px-2 py-0.5 rounded-lg border border-white/10 font-mono text-[10px] text-[var(--color-ink-secondary)] hover:text-[var(--color-ink-display)]"
                                 >
                                   Cancel
                                 </button>
@@ -640,7 +648,7 @@ export function ChatPanel() {
                                   onClick={() =>
                                     void handleDeleteConversation(conv.id)
                                   }
-                                  className="px-2 py-0.5 rounded-[2px] bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] font-mono text-[10px] font-medium text-[var(--color-accent-ink)] disabled:opacity-60"
+                                  className="px-2 py-0.5 rounded-lg bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] font-mono text-[10px] font-medium text-[var(--color-accent-ink)] disabled:opacity-60"
                                 >
                                   {deletingId === conv.id ? 'Deleting' : 'Delete'}
                                 </button>
@@ -662,7 +670,7 @@ export function ChatPanel() {
             type="button"
             onClick={() => void handleNewChat()}
             disabled={!activeWorkspaceId || sending}
-            className="inline-flex items-center gap-1 rounded-[var(--control-radius)] border border-[var(--color-border-strong)] bg-[var(--color-bg-canvas)]/75 hover:border-[var(--color-cyan)] disabled:opacity-50 px-2.5 py-1 text-xs font-medium text-[var(--color-ink-display)] transition-colors duration-150"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-transparent hover:border-[#1AE1E8]/45 disabled:opacity-50 px-2.5 py-1 text-xs font-medium text-[var(--color-ink-display)] transition-colors duration-150"
           >
             <Plus className="h-3.5 w-3.5 text-[var(--color-cyan)]" strokeWidth={1.75} />
             <span>New Chat</span>
@@ -682,66 +690,53 @@ export function ChatPanel() {
               <span>Loading conversation history...</span>
             </div>
           ) : feedItems.length === 0 && !pendingQuestion ? (
-            <div className="py-8 space-y-6">
-              <div className="rounded-[var(--panel-radius)] border border-[var(--color-border)] surface-paper p-5 space-y-2.5">
-                <div className="flex items-center gap-2 font-mono text-xs text-[var(--color-cyan)]">
+            <div className="mx-auto max-w-2xl pt-12 pb-6 text-center space-y-7">
+              <div className="space-y-2.5">
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#15181C]/80 px-3 py-1 font-mono text-[11px] text-[var(--color-cyan)]">
                   <Sparkles
-                    className="h-3.5 w-3.5 text-[var(--color-accent)]"
+                    className="h-3 w-3 text-[var(--color-accent)]"
                     strokeWidth={1.75}
                   />
                   <span>
-                    {queryMode === 'csv'
-                      ? 'Deterministic DuckDB CSV Analytics'
-                      : 'Grounded Hybrid RAG'}
+                    {queryMode === 'csv' ? 'CSV Analytics' : 'Grounded Research'}
                   </span>
                 </div>
-                <h2 className="text-base font-medium text-[var(--color-ink-display)]">
+                <h2 className="text-xl sm:text-2xl font-medium tracking-tight text-[var(--color-ink-display)]">
                   {queryMode === 'csv'
-                    ? `Analyze tabular data in ${activeWorkspace?.name ?? 'this workspace'}`
-                    : `Query ${activeWorkspace?.name ?? 'this workspace'} with verified citations`}
+                    ? `Analyze data in ${activeWorkspace?.name ?? 'this workspace'}`
+                    : `Research in ${activeWorkspace?.name ?? 'this workspace'}`}
                 </h2>
-                <p className="text-xs leading-relaxed text-[var(--color-ink-secondary)]">
+                <p className="text-sm leading-relaxed text-[var(--color-ink-secondary)]">
                   {queryMode === 'csv'
-                    ? 'Questions translate into schema-validated analytical plans compiled inside a 256 MB read-only DuckDB sandbox with interactive charts and auditable query plans.'
-                    : 'Answers synthesize retrieved passages via pgvector + PostgreSQL full-text RRF and CPU cross-encoder reranking. Every inline [N] citation resolves directly to an indexed workspace chunk.'}
+                    ? 'Ask natural-language questions over uploaded CSVs for instant charts and summaries.'
+                    : 'Upload documents or CSVs to ask grounded questions with clickable citations.'}
                 </p>
 
                 {queryMode === 'rag' && docCount === 0 && (
-                  <p className="rounded-[var(--control-radius)] border border-[var(--color-accent-border)] bg-[var(--color-accent-soft)] px-3 py-2 text-xs text-[var(--color-accent)]">
-                    No documents are uploaded in this workspace yet. Upload
-                    PDF, DOCX, PPTX, TXT, or MD sources in the left Sources pane
-                    to ground answers.
+                  <p className="pt-1 text-xs text-[var(--color-ink-secondary)]/85">
+                    Add a document or CSV in the left Sources panel to begin.
                   </p>
                 )}
 
                 {queryMode === 'csv' && datasets.length === 0 && (
-                  <p className="rounded-[var(--control-radius)] border border-[var(--color-accent-border)] bg-[var(--color-accent-soft)] px-3 py-2 text-xs text-[var(--color-accent)]">
-                    No CSV datasets are uploaded in this workspace yet. Upload
-                    a <code className="font-mono">.csv</code> file in the left
-                    Sources pane to run DuckDB analytics.
+                  <p className="pt-1 text-xs text-[var(--color-ink-secondary)]/85">
+                    Upload a <code className="font-mono text-[var(--color-cyan)]">.csv</code> file in Sources to analyze tabular data.
                   </p>
                 )}
               </div>
 
-              <div className="space-y-2">
-                <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--color-ink-secondary)]">
-                  {queryMode === 'csv'
-                    ? 'CSV Analytical Prompts'
-                    : 'Starter Prompts'}
-                </p>
-                <div className="grid grid-cols-1 gap-2">
-                  {starterPrompts.map((promptText) => (
-                    <button
-                      key={promptText}
-                      type="button"
-                      disabled={sending || csvBlocked}
-                      onClick={() => void submitQuestion(promptText)}
-                      className="rounded-[var(--panel-radius)] border border-[var(--color-border)] surface-paper hover:border-[var(--color-border-strong)] disabled:opacity-50 px-3.5 py-2.5 text-left text-xs text-[var(--color-ink-primary)] hover:text-[var(--color-ink-display)] transition-colors duration-150"
-                    >
-                      {promptText}
-                    </button>
-                  ))}
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-left">
+                {starterPrompts.map((promptText) => (
+                  <button
+                    key={promptText}
+                    type="button"
+                    disabled={sending || csvBlocked}
+                    onClick={() => void submitQuestion(promptText)}
+                    className="rounded-xl border border-white/[0.07] bg-[#15181C]/70 hover:border-[#1AE1E8]/35 hover:-translate-y-0.5 disabled:opacity-50 disabled:hover:translate-y-0 p-3.5 text-xs leading-relaxed text-[var(--color-ink-primary)] hover:text-[var(--color-ink-display)] transition-all duration-150"
+                  >
+                    {promptText}
+                  </button>
+                ))}
               </div>
             </div>
           ) : (
@@ -855,78 +850,13 @@ export function ChatPanel() {
         </div>
       </div>
 
-      {/* Sticky Composer Footer with Mode Toggle */}
-      <div className="border-t border-[var(--color-border)] surface-paper px-4 sm:px-6 py-3 shrink-0">
-        <div className="mx-auto max-w-3xl space-y-2.5">
-          {/* Mode Toggle & CSV Dataset Picker */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div
-              role="group"
-              aria-label="Query mode"
-              className="inline-flex rounded-[var(--control-radius)] border border-[var(--color-border)] bg-[var(--color-bg-canvas)] p-0.5"
-            >
-              <button
-                type="button"
-                aria-pressed={queryMode === 'rag'}
-                onClick={() => handleModeChange('rag')}
-                className={`inline-flex items-center gap-1.5 rounded-[2px] px-2.5 py-1 font-mono text-[11px] font-medium transition-colors duration-150 ${
-                  queryMode === 'rag'
-                    ? 'bg-[var(--color-bg-subtle)] text-[var(--color-cyan)] border border-[var(--color-border-strong)]'
-                    : 'text-[var(--color-ink-secondary)] hover:text-[var(--color-ink-display)] border border-transparent'
-                }`}
-              >
-                <FileText className="h-3 w-3" strokeWidth={1.5} />
-                <span>Documents (RAG)</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={queryMode === 'csv'}
-                onClick={() => handleModeChange('csv')}
-                className={`inline-flex items-center gap-1.5 rounded-[2px] px-2.5 py-1 font-mono text-[11px] font-medium transition-colors duration-150 ${
-                  queryMode === 'csv'
-                    ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent)] border border-[var(--color-accent-border)]'
-                    : 'text-[var(--color-ink-secondary)] hover:text-[var(--color-ink-display)] border border-transparent'
-                }`}
-              >
-                <Database className="h-3 w-3" strokeWidth={1.5} />
-                <span>CSV Analytics</span>
-              </button>
-            </div>
-
-            {queryMode === 'csv' &&
-              (datasets.length > 0 && activeDataset ? (
-                <div className="flex items-center gap-2 min-w-0">
-                  <label
-                    htmlFor="csv-dataset-select"
-                    className="font-mono text-[10px] uppercase tracking-wider text-[var(--color-ink-secondary)]"
-                  >
-                    Dataset
-                  </label>
-                  <select
-                    id="csv-dataset-select"
-                    aria-label="Select CSV dataset"
-                    value={activeDataset.id}
-                    onChange={(e) => setSelectedDatasetId(e.target.value)}
-                    className="max-w-[220px] rounded-[var(--control-radius)] border border-[var(--color-border-strong)] bg-[var(--color-bg-canvas)] px-2 py-1 font-mono text-[11px] text-[var(--color-ink-display)] focus:outline-none focus:border-[var(--color-accent)]"
-                  >
-                    {datasets.map((ds) => (
-                      <option key={ds.id} value={ds.id}>
-                        {ds.name} ({ds.row_count}×{ds.column_count})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ) : (
-                <span className="font-mono text-[11px] text-[var(--color-accent)]">
-                  Upload a .csv file in Sources to query
-                </span>
-              ))}
-          </div>
-
+      {/* Unified Floating Composer Dock */}
+      <div className="px-4 sm:px-6 pb-4 pt-2 shrink-0">
+        <div className="mx-auto max-w-3xl space-y-2">
           {error && (
             <div
               role="alert"
-              className="flex items-start justify-between gap-2 rounded-[var(--control-radius)] border border-[var(--color-accent-border)] bg-[var(--color-accent-soft)] px-3 py-2 text-xs text-[var(--color-accent)]"
+              className="flex items-start justify-between gap-2 rounded-xl border border-[var(--color-accent-border)] bg-[var(--color-accent-soft)] px-3 py-2 text-xs text-[var(--color-accent)]"
             >
               <span className="flex items-start gap-2 min-w-0">
                 <AlertCircle
@@ -946,7 +876,10 @@ export function ChatPanel() {
             </div>
           )}
 
-          <form onSubmit={handleFormSubmit} className="flex items-end gap-2">
+          <form
+            onSubmit={handleFormSubmit}
+            className="w-full rounded-2xl border border-white/10 bg-[#121417] focus-within:border-[#1AE1E8]/50 transition-colors duration-150"
+          >
             <textarea
               rows={2}
               value={draft}
@@ -956,35 +889,94 @@ export function ChatPanel() {
               placeholder={
                 queryMode === 'csv'
                   ? activeDataset
-                    ? `Ask DuckDB to analyze ${activeDataset.name}...`
-                    : 'Upload a .csv dataset in the Sources panel first...'
-                  : 'Ask a research question grounded in your workspace documents...'
+                    ? `Ask to analyze ${activeDataset.name}...`
+                    : 'Upload a .csv dataset in Sources first...'
+                  : 'Ask a question grounded in your workspace sources...'
               }
               aria-label="Research question"
-              className="flex-1 rounded-[var(--control-radius)] border border-[var(--color-border)] bg-[var(--color-bg-canvas)] px-3 py-2 text-sm text-[var(--color-ink-display)] placeholder:text-[var(--color-ink-secondary)]/65 focus:outline-none focus:border-[var(--color-accent)] resize-none disabled:opacity-60"
+              className="w-full bg-transparent px-4 pt-3 pb-1.5 text-sm text-[var(--color-ink-display)] placeholder:text-[var(--color-ink-secondary)]/55 focus:outline-none resize-none disabled:opacity-60"
             />
-            <button
-              type="submit"
-              disabled={
-                sending || !draft.trim() || !activeWorkspaceId || csvBlocked
-              }
-              aria-label="Send message"
-              className="h-[42px] px-3.5 inline-flex items-center justify-center gap-1.5 rounded-[var(--control-radius)] bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] disabled:opacity-50 text-xs font-medium text-[var(--color-accent-ink)] transition-colors duration-150 shrink-0"
-            >
-              {sending ? (
-                <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} />
-              ) : (
-                <ArrowUp className="h-4 w-4" strokeWidth={2} />
-              )}
-              <span className="hidden sm:inline">
-                {queryMode === 'csv' ? 'Analyze' : 'Send'}
-              </span>
-            </button>
-          </form>
 
-          <p className="font-mono text-[10px] text-[var(--color-ink-secondary)]">
-            Enter to send · Shift+Enter for new line
-          </p>
+            <div className="px-3 pb-2.5 pt-1 flex flex-wrap items-center justify-between gap-2">
+              {/* Mode Pills & CSV Dataset Picker */}
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <div
+                  role="group"
+                  aria-label="Query mode"
+                  className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-[#0A0B0C]/70 p-0.5"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={queryMode === 'rag'}
+                    onClick={() => handleModeChange('rag')}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-mono text-[11px] font-medium transition-colors duration-150 ${
+                      queryMode === 'rag'
+                        ? 'bg-white/[0.08] text-[var(--color-cyan)]'
+                        : 'text-[var(--color-ink-secondary)] hover:text-[var(--color-ink-display)]'
+                    }`}
+                  >
+                    <FileText className="h-3 w-3" strokeWidth={1.5} />
+                    <span>Documents</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={queryMode === 'csv'}
+                    onClick={() => handleModeChange('csv')}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-mono text-[11px] font-medium transition-colors duration-150 ${
+                      queryMode === 'csv'
+                        ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent)]'
+                        : 'text-[var(--color-ink-secondary)] hover:text-[var(--color-ink-display)]'
+                    }`}
+                  >
+                    <Database className="h-3 w-3" strokeWidth={1.5} />
+                    <span>CSV</span>
+                  </button>
+                </div>
+
+                {queryMode === 'csv' &&
+                  (datasets.length > 0 && activeDataset ? (
+                    <select
+                      id="csv-dataset-select"
+                      aria-label="Select CSV dataset"
+                      value={activeDataset.id}
+                      onChange={(e) => setSelectedDatasetId(e.target.value)}
+                      className="max-w-[180px] rounded-full border border-white/10 bg-[#0A0B0C]/80 px-2.5 py-1 font-mono text-[11px] text-[var(--color-ink-display)] focus:outline-none focus:border-[#1AE1E8]/50"
+                    >
+                      {datasets.map((ds) => (
+                        <option key={ds.id} value={ds.id}>
+                          {ds.name} ({ds.row_count}×{ds.column_count})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="font-mono text-[11px] text-[var(--color-ink-secondary)]">
+                      No CSV uploaded
+                    </span>
+                  ))}
+              </div>
+
+              <div className="flex items-center gap-2.5 shrink-0">
+                <span className="hidden sm:inline font-mono text-[10px] text-[var(--color-ink-secondary)]/65">
+                  Enter to send
+                </span>
+                <button
+                  type="submit"
+                  disabled={
+                    sending || !draft.trim() || !activeWorkspaceId || csvBlocked
+                  }
+                  aria-label="Send message"
+                  className="h-8 px-3 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] disabled:opacity-45 text-xs font-medium text-[var(--color-accent-ink)] transition-colors duration-150 shrink-0"
+                >
+                  {sending ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
+                  ) : (
+                    <ArrowUp className="h-3.5 w-3.5" strokeWidth={2} />
+                  )}
+                  <span>{queryMode === 'csv' ? 'Analyze' : 'Send'}</span>
+                </button>
+              </div>
+            </div>
+          </form>
         </div>
       </div>
     </div>

@@ -37,7 +37,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [selectedCitation, setSelectedCitation] =
     useState<CitationResponse | null>(null);
   const [isSourcesOpen, setIsSourcesOpen] = useState<boolean>(true);
-  const [isEvidenceOpen, setIsEvidenceOpen] = useState<boolean>(true);
+  const [isEvidenceOpen, setIsEvidenceOpen] = useState<boolean>(false);
 
   const fetchSeqRef = useRef(0);
   const activeIdRef = useRef<string | null>(null);

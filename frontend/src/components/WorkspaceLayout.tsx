@@ -3,8 +3,6 @@ import {
   AlertCircle,
   Check,
   ChevronDown,
-  Database,
-  FileText,
   FolderPlus,
   LogOut,
   PanelLeft,
@@ -32,7 +30,6 @@ export function WorkspaceLayout() {
     error,
     activeWorkspaceId,
     activeWorkspace,
-    selectedSource,
     isSourcesOpen,
     isEvidenceOpen,
     setActiveWorkspaceId,
@@ -283,16 +280,16 @@ export function WorkspaceLayout() {
               <button
                 type="button"
                 onClick={openCreateModal}
-                className="hidden sm:inline-flex items-center gap-1 rounded-[var(--control-radius)] bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] px-2.5 py-1 text-xs font-medium text-[var(--color-accent-ink)] transition-colors duration-150 shrink-0"
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-transparent hover:border-[#1AE1E8]/50 px-2.5 py-1 text-xs font-medium text-[var(--color-ink-display)] transition-colors duration-150 shrink-0"
               >
-                <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <Plus className="h-3.5 w-3.5 text-[var(--color-ink-secondary)]" strokeWidth={1.75} />
                 <span>New Workspace</span>
               </button>
             )}
           </div>
 
           {/* Right: Sources Toggle, Evidence Toggle, User Email, Sign Out */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             {hasWorkspaces && (
               <>
                 <button
@@ -304,10 +301,10 @@ export function WorkspaceLayout() {
                       ? 'Hide sources explorer'
                       : 'Show sources explorer'
                   }
-                  className={`hidden lg:inline-flex items-center gap-1.5 rounded-[var(--control-radius)] border px-2.5 py-1 text-xs font-medium transition-colors duration-150 ${
+                  className={`hidden lg:inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors duration-150 ${
                     isSourcesOpen
-                      ? 'border-[var(--color-border-strong)] bg-[var(--color-bg-subtle)] text-[var(--color-cyan)]'
-                      : 'border-[var(--color-border)] bg-transparent text-[var(--color-ink-secondary)] hover:text-[var(--color-ink-display)]'
+                      ? 'border-white/15 bg-white/[0.06] text-[var(--color-cyan)]'
+                      : 'border-white/[0.08] bg-transparent text-[var(--color-ink-secondary)] hover:text-[var(--color-ink-display)] hover:border-white/15'
                   }`}
                 >
                   <PanelLeft className="h-3.5 w-3.5" strokeWidth={1.5} />
@@ -323,10 +320,10 @@ export function WorkspaceLayout() {
                       ? 'Hide evidence viewer'
                       : 'Show evidence viewer'
                   }
-                  className={`hidden lg:inline-flex items-center gap-1.5 rounded-[var(--control-radius)] border px-2.5 py-1 text-xs font-medium transition-colors duration-150 ${
+                  className={`hidden lg:inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors duration-150 ${
                     isEvidenceOpen
-                      ? 'border-[var(--color-border-strong)] bg-[var(--color-bg-subtle)] text-[var(--color-cyan)]'
-                      : 'border-[var(--color-border)] bg-transparent text-[var(--color-ink-secondary)] hover:text-[var(--color-ink-display)]'
+                      ? 'border-white/15 bg-white/[0.06] text-[var(--color-cyan)]'
+                      : 'border-white/[0.08] bg-transparent text-[var(--color-ink-secondary)] hover:text-[var(--color-ink-display)] hover:border-white/15'
                   }`}
                 >
                   <PanelRight className="h-3.5 w-3.5" strokeWidth={1.5} />
@@ -503,7 +500,7 @@ export function WorkspaceLayout() {
                   : isSourcesOpen
                     ? 'hidden lg:flex'
                     : 'hidden'
-              } flex-col h-full w-full lg:w-[280px] xl:w-[310px] shrink-0 border-r border-[var(--color-border)] surface-paper min-h-0 overflow-hidden`}
+              } flex-col h-full w-full lg:w-[280px] xl:w-[300px] shrink-0 border-r border-white/[0.06] bg-[#111316] min-h-0 overflow-hidden`}
             >
               <DocumentExplorer key={activeWorkspaceId ?? 'none'} />
             </aside>
@@ -515,32 +512,6 @@ export function WorkspaceLayout() {
                 mobilePane === 'research' ? 'flex' : 'hidden'
               } lg:flex flex-1 h-full min-w-0 flex-col surface-concrete min-h-0 overflow-hidden`}
             >
-              <div className="px-5 py-2.5 border-b border-[var(--color-border)] surface-paper flex items-center justify-between gap-4 shrink-0">
-                <div className="min-w-0">
-                  <h1 className="text-sm font-medium text-[var(--color-ink-display)] truncate">
-                    {activeWorkspace?.name}
-                  </h1>
-                  {activeWorkspace?.description && (
-                    <p className="text-xs text-[var(--color-ink-secondary)] truncate mt-0.5">
-                      {activeWorkspace.description}
-                    </p>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  {selectedSource && (
-                    <span className="inline-flex items-center gap-1.5 rounded-[var(--control-radius)] border border-[var(--color-border-strong)] px-2 py-0.5 font-mono text-[11px] text-[var(--color-cyan)]">
-                      {selectedSource.kind === 'dataset' ? (
-                        <Database className="h-3 w-3" strokeWidth={1.5} />
-                      ) : (
-                        <FileText className="h-3 w-3" strokeWidth={1.5} />
-                      )}
-                      <span>{selectedSource.kind}</span>
-                    </span>
-                  )}
-                </div>
-              </div>
-
               <ChatPanel key={activeWorkspaceId ?? 'none'} />
             </main>
 
@@ -553,7 +524,7 @@ export function WorkspaceLayout() {
                   : isEvidenceOpen
                     ? 'hidden lg:flex'
                     : 'hidden'
-              } flex-col h-full w-full lg:w-[340px] xl:w-[380px] shrink-0 border-l border-[var(--color-border)] surface-paper min-h-0 overflow-hidden`}
+              } flex-col h-full w-full lg:w-[360px] xl:w-[400px] shrink-0 border-l border-white/[0.06] bg-[#111316] min-h-0 overflow-hidden`}
             >
               <EvidenceViewer key={activeWorkspaceId ?? 'none'} />
             </aside>
