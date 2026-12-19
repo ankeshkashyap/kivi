@@ -124,7 +124,7 @@ Citation faithfulness checks:
 - `orphan_and_ungrounded_detection`: `grounding_rate=0.33` (`1/3`, `orphans=[9]`, `ungrounded=[2]`)
 
 ### 2. End-to-End RAGAS Evaluation (`eval/run_ragas.py` — 12 public queries, `₹0`)
-Collects real Hybrid RRF + cross-encoder retrievals and structured Gemini citation answers into `backend/eval/ragas_samples.json`, then scores reference-free RAGAS metrics sequentially into `backend/eval/ragas_report.json` (`--reuse-samples` and `--resume` supported):
+Collects real Hybrid RRF + cross-encoder retrievals and structured Gemini citation answers into `backend/eval/ragas_samples.json`, then scores 4 RAGAS metrics sequentially into `backend/eval/ragas_report.json` (`--reuse-samples` and per-metric `--resume` supported):
 ```powershell
 cd backend
 ..\.venv\Scripts\python.exe -m eval.run_ragas
@@ -132,6 +132,7 @@ cd backend
 
 - **Judge LLM:** `gemini-3.5-flash-lite` (`temperature=0`, automatic fallback to `gemini-3.1-flash-lite` / `gemini-3.6-flash` / `gemini-3.8-flash` on `429`/`503`)
 - **Embeddings:** `BAAI/bge-small-en-v1.5` (local CPU, 0 external embedding API calls)
+- **References:** `Context Recall` uses ground-truth answers derived strictly from `benchmark_dataset.json` (`backend/eval/ragas_references.json`); the other 3 metrics are reference-free
 - **Sample count:** 12 public queries (`0` NaN rows; RAGAS `0.4.4`, `RAGAS_DO_NOT_TRACK=true`)
 
 | Metric | Score | Valid Rows |
@@ -139,3 +140,4 @@ cd backend
 | Faithfulness | 0.9667 | 12/12 |
 | Answer Relevancy | 0.7784 | 12/12 |
 | Context Precision | 0.7083 | 12/12 |
+| Context Recall | 1.0000 | 12/12 |

@@ -49,6 +49,7 @@ with warnings.catch_warnings():
     from ragas.metrics.collections import (
         AnswerRelevancy,
         ContextPrecisionWithoutReference,
+        ContextRecall,
         Faithfulness,
     )
 
@@ -68,11 +69,17 @@ from retrieval.reranker import rerank_candidates
 
 _EVAL_DIR = Path(__file__).resolve().parent
 DEFAULT_DATASET_PATH = _EVAL_DIR / "benchmark_dataset.json"
+DEFAULT_REFERENCES_PATH = _EVAL_DIR / "ragas_references.json"
 DEFAULT_SAMPLES_PATH = _EVAL_DIR / "ragas_samples.json"
 DEFAULT_REPORT_PATH = _EVAL_DIR / "ragas_report.json"
 
 GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
-METRIC_KEYS = ("faithfulness", "answer_relevancy", "context_precision_without_reference")
+METRIC_KEYS = (
+    "faithfulness",
+    "answer_relevancy",
+    "context_precision_without_reference",
+    "context_recall",
+)
 
 _TRANSIENT_HINT_RE = re.compile(
     r"(429|503|500|502|504|rate.?limit|quota|resource.?exhausted|overloaded|unavailable|timeout|timed out|connection)",
@@ -189,6 +196,7 @@ def format_markdown_report(report: dict[str, Any]) -> str:
         "",
         f"- **Dataset:** `{meta.get('dataset', 'benchmark_dataset.json')}` "
         f"({meta.get('sample_count', 0)} queries)",
+        f"- **References:** `{meta.get('references', 'ragas_references.json')}` (for Context Recall)",
         f"- **Judge LLM:** `{meta.get('judge_model', 'unknown')}` (temperature=0)",
         f"- **Embeddings:** `{meta.get('embedding_model', 'BAAI/bge-small-en-v1.5')}` (local CPU, 0 API calls)",
         f"- **RAGAS Version:** `{meta.get('ragas_version', ragas.__version__)}`",
@@ -198,6 +206,7 @@ def format_markdown_report(report: dict[str, Any]) -> str:
         f"| Faithfulness | {_fmt('faithfulness')} | {_fmt_count('faithfulness')} |",
         f"| Answer Relevancy | {_fmt('answer_relevancy')} | {_fmt_count('answer_relevancy')} |",
         f"| Context Precision | {_fmt('context_precision_without_reference')} | {_fmt_count('context_precision_without_reference')} |",
+        f"| Context Recall | {_fmt('context_recall')} | {_fmt_count('context_recall')} |",
     ]
     return "\n".join(lines)
 
@@ -209,6 +218,31 @@ def save_json(path: Path, payload: dict[str, Any]) -> None:
 
 def load_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def load_references(references_path: Path = DEFAULT_REFERENCES_PATH) -> dict[str, str]:
+    """Load query_id -> ground-truth reference mapping."""
+    if not references_path.exists():
+        raise FileNotFoundError(f"References file not found: {references_path}")
+    raw = load_json(references_path)
+    return {str(k): str(v).strip() for k, v in raw.items()}
+
+
+def attach_references(
+    samples_payload: dict[str, Any],
+    references: dict[str, str],
+) -> bool:
+    """Attach reference answers to each sample; return True if any sample changed."""
+    changed = False
+    for sample in samples_payload.get("samples", []):
+        qid = str(sample.get("query_id", ""))
+        ref = references.get(qid, "")
+        if not ref:
+            raise ValueError(f"Missing ground-truth reference for query_id={qid!r}")
+        if sample.get("reference") != ref:
+            sample["reference"] = ref
+            changed = True
+    return changed
 
 
 def _build_idf(corpus: Sequence[dict[str, Any]]) -> dict[str, float]:
@@ -278,6 +312,7 @@ def _collect_single_sample(
         "retrieved_contexts": [c.content for c in retrieved],
         "retrieved_chunk_ids": retrieved_ids,
         "relevant_chunk_ids": item.get("relevant_chunk_ids", []),
+        "reference": item.get("reference", ""),
         "response": structured.answer,
         "document_titles": [doc_titles[c.document_id] for c in retrieved],
         "citation_count": len(structured.citations),
@@ -290,6 +325,7 @@ def collect_samples(
     dataset_path: Path = DEFAULT_DATASET_PATH,
     samples_path: Path = DEFAULT_SAMPLES_PATH,
     *,
+    references_path: Path = DEFAULT_REFERENCES_PATH,
     top_k: int = 5,
     delay_seconds: float = 4.0,
 ) -> dict[str, Any]:
@@ -298,8 +334,11 @@ def collect_samples(
         raise RuntimeError("GEMINI_API_KEY is not configured in environment/.env.")
 
     data = load_json(dataset_path)
+    references = load_references(references_path)
     corpus: list[dict[str, Any]] = data["corpus"]
-    queries: list[dict[str, Any]] = data["queries"]
+    queries: list[dict[str, Any]] = [
+        {**q, "reference": references[str(q["id"])]} for q in data["queries"]
+    ]
 
     id_by_uuid = {_chunk_uuid(doc["chunk_id"]): doc["chunk_id"] for doc in corpus}
     doc_titles = {
@@ -370,7 +409,13 @@ def _make_judge_metrics(
     model_name: str,
     api_key: str,
     embeddings: LocalBgeRagasEmbedding,
-) -> tuple[Faithfulness, AnswerRelevancy, ContextPrecisionWithoutReference, AsyncOpenAI]:
+) -> tuple[
+    Faithfulness,
+    AnswerRelevancy,
+    ContextPrecisionWithoutReference,
+    ContextRecall,
+    AsyncOpenAI,
+]:
     client = AsyncOpenAI(
         api_key=api_key,
         base_url=GEMINI_OPENAI_BASE_URL,
@@ -389,6 +434,7 @@ def _make_judge_metrics(
         Faithfulness(llm=llm),
         AnswerRelevancy(llm=llm, embeddings=embeddings, strictness=3),
         ContextPrecisionWithoutReference(llm=llm),
+        ContextRecall(llm=llm),
         client,
     )
 
@@ -405,7 +451,9 @@ async def _score_metric_with_retry(
 ) -> tuple[float, str]:
     last_exc: Exception | None = None
     for model_idx, model_name in enumerate(model_chain):
-        faith_m, rel_m, cp_m, client = _make_judge_metrics(model_name, api_key, embeddings)
+        faith_m, rel_m, cp_m, cr_m, client = _make_judge_metrics(
+            model_name, api_key, embeddings
+        )
         try:
             for attempt in range(max_retries_per_model + 1):
                 try:
@@ -419,6 +467,12 @@ async def _score_metric_with_retry(
                         res = await rel_m.ascore(
                             user_input=sample["user_input"],
                             response=sample["response"],
+                        )
+                    elif metric_key == "context_recall":
+                        res = await cr_m.ascore(
+                            user_input=sample["user_input"],
+                            retrieved_contexts=sample["retrieved_contexts"],
+                            reference=sample["reference"],
                         )
                     else:
                         res = await cp_m.ascore(
@@ -491,7 +545,7 @@ async def score_samples_with_ragas_async(
         prev = load_json(report_path)
         for row in prev.get("results", []):
             qid = str(row.get("query_id", ""))
-            if qid and _row_is_complete(row):
+            if qid:
                 existing_by_id[qid] = row
 
     stats: dict[str, Any] = {
@@ -503,22 +557,39 @@ async def score_samples_with_ragas_async(
     results: list[dict[str, Any]] = []
     for idx, sample in enumerate(samples):
         qid = str(sample["query_id"])
-        if qid in existing_by_id:
+        prev_row = existing_by_id.get(qid)
+        if prev_row and _row_is_complete(prev_row):
             print(f"[Stage 2 {idx + 1}/{len(samples)}] Skipping already-scored {qid} (--resume)")
-            results.append(existing_by_id[qid])
+            for m_name in prev_row.get("judge_models", {}).values():
+                if isinstance(m_name, str) and m_name:
+                    stats["models_used"].add(m_name)
+            results.append(prev_row)
             continue
 
-        print(f"[Stage 2 {idx + 1}/{len(samples)}] Scoring {qid}: {sample['user_input']}")
         row: dict[str, Any] = {
             "query_id": qid,
             "category": sample.get("category", "unknown"),
             "user_input": sample["user_input"],
             "grounding_rate": sample.get("grounding_rate"),
-            "judge_models": {},
+            "judge_models": dict(prev_row.get("judge_models", {})) if prev_row else {},
             "errors": {},
         }
-
+        missing_metrics: list[str] = []
         for metric_key in METRIC_KEYS:
+            if prev_row and _is_finite_number(prev_row.get(metric_key)):
+                row[metric_key] = float(prev_row[metric_key])
+                used = row["judge_models"].get(metric_key)
+                if isinstance(used, str) and used:
+                    stats["models_used"].add(used)
+            else:
+                missing_metrics.append(metric_key)
+
+        print(
+            f"[Stage 2 {idx + 1}/{len(samples)}] Scoring {qid}: "
+            f"missing={missing_metrics}"
+        )
+
+        for metric_key in missing_metrics:
             try:
                 score_val, used_model = await _score_metric_with_retry(
                     metric_key,
@@ -539,7 +610,8 @@ async def score_samples_with_ragas_async(
         print(
             f"  -> faithfulness={row.get('faithfulness')}, "
             f"answer_relevancy={row.get('answer_relevancy')}, "
-            f"context_precision={row.get('context_precision_without_reference')}"
+            f"context_precision={row.get('context_precision_without_reference')}, "
+            f"context_recall={row.get('context_recall')}"
         )
         results.append(row)
 
@@ -548,6 +620,7 @@ async def score_samples_with_ragas_async(
                 "dataset": samples_payload.get("metadata", {}).get(
                     "dataset", DEFAULT_DATASET_PATH.name
                 ),
+                "references": DEFAULT_REFERENCES_PATH.name,
                 "ragas_version": ragas.__version__,
                 "judge_model": model_chain[0],
                 "fallback_models": model_chain[1:],
@@ -613,6 +686,12 @@ def main() -> None:
                 f"Cannot reuse samples: {DEFAULT_SAMPLES_PATH} does not exist."
             )
         samples_payload = load_json(DEFAULT_SAMPLES_PATH)
+        references = load_references(DEFAULT_REFERENCES_PATH)
+        if attach_references(samples_payload, references):
+            save_json(DEFAULT_SAMPLES_PATH, samples_payload)
+            print(
+                f"Attached ground-truth references to {DEFAULT_SAMPLES_PATH}"
+            )
         print(f"Reusing {len(samples_payload['samples'])} samples from {DEFAULT_SAMPLES_PATH}")
     else:
         samples_payload = collect_samples(

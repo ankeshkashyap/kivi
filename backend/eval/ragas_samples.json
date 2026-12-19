@@ -41,7 +41,8 @@
       ],
       "citation_count": 1,
       "insufficient_evidence": false,
-      "grounding_rate": 1.0
+      "grounding_rate": 1.0,
+      "reference": "Set PGVECTOR_HNSW_EF_SEARCH=64 in production when query recall drops on high-dimensional BGE-small-en-v1.5 384-dim embeddings."
     },
     {
       "query_id": "q02",
@@ -74,7 +75,8 @@
       ],
       "citation_count": 1,
       "insufficient_evidence": false,
-      "grounding_rate": 1.0
+      "grounding_rate": 1.0,
+      "reference": "Advisory CVE-2026-4410 patched a ZIP-bomb decompression issue in OOXML parsers by enforcing a 50 MB uncompressed XML entry cap."
     },
     {
       "query_id": "q03",
@@ -107,7 +109,8 @@
       ],
       "citation_count": 1,
       "insufficient_evidence": false,
-      "grounding_rate": 1.0
+      "grounding_rate": 1.0,
+      "reference": "Under ASC-606 deferred revenue recognition rules, annual enterprise subscriptions are amortized ratably over 12 billing periods."
     },
     {
       "query_id": "q04",
@@ -140,7 +143,8 @@
       ],
       "citation_count": 2,
       "insufficient_evidence": false,
-      "grounding_rate": 1.0
+      "grounding_rate": 1.0,
+      "reference": "Trial NCT05841209 enrolled 420 adult participants across 14 outpatient cardiology clinics to evaluate systolic blood pressure reduction."
     },
     {
       "query_id": "q05",
@@ -173,7 +177,8 @@
       ],
       "citation_count": 1,
       "insufficient_evidence": false,
-      "grounding_rate": 1.0
+      "grounding_rate": 1.0,
+      "reference": "Cross-workspace access checks return HTTP 404 rather than 403 so unauthorized callers cannot enumerate foreign workspace or document UUIDs."
     },
     {
       "query_id": "q06",
@@ -206,7 +211,8 @@
       ],
       "citation_count": 1,
       "insufficient_evidence": false,
-      "grounding_rate": 1.0
+      "grounding_rate": 1.0,
+      "reference": "Operating cash flow reserves cover 19 months of runway without raising external venture debt or diluting existing shareholders."
     },
     {
       "query_id": "q07",
@@ -239,7 +245,8 @@
       ],
       "citation_count": 1,
       "insufficient_evidence": false,
-      "grounding_rate": 1.0
+      "grounding_rate": 1.0,
+      "reference": "Cloud infrastructure expenditure fell by 38% year-over-year after migrating vector storage from managed SaaS endpoints to self-hosted pgvector."
     },
     {
       "query_id": "q08",
@@ -272,7 +279,8 @@
       ],
       "citation_count": 1,
       "insufficient_evidence": false,
-      "grounding_rate": 1.0
+      "grounding_rate": 1.0,
+      "reference": "Adverse events were mild and transient, with zero treatment-related hospitalizations or serious cardiac arrhythmias observed."
     },
     {
       "query_id": "q09",
@@ -306,7 +314,8 @@
       ],
       "citation_count": 1,
       "insufficient_evidence": false,
-      "grounding_rate": 1.0
+      "grounding_rate": 1.0,
+      "reference": "Kivi combines pgvector cosine similarity with PostgreSQL tsvector full-text search using Reciprocal Rank Fusion (RRF) with smoothing constant k=60. After RRF merges dense and lexical candidate lists, the CPU cross-encoder ms-marco-MiniLM-L6-v2 re-scores the top 20 passages for final ordering."
     },
     {
       "query_id": "q10",
@@ -340,7 +349,8 @@
       ],
       "citation_count": 2,
       "insufficient_evidence": false,
-      "grounding_rate": 1.0
+      "grounding_rate": 1.0,
+      "reference": "CSV analytical queries never execute LLM-generated SQL or Python; the planner emits a typed AnalyticalPlan JSON validated against column schemas. DuckDB runs in-memory with memory_limit='256MB', threads=2, and enable_external_access=false to block local filesystem reads."
     },
     {
       "query_id": "q11",
@@ -374,7 +384,8 @@
       ],
       "citation_count": 2,
       "insufficient_evidence": false,
-      "grounding_rate": 1.0
+      "grounding_rate": 1.0,
+      "reference": "Path-traversal filenames such as ../../etc/passwd are stripped to their basename and prefixed with a server-generated UUID inside UPLOAD_DIR. Every generated claim must cite an inline bracket marker [N] mapped server-side to a real chunk_id inside the active workspace; fabricated IDs are stripped."
     },
     {
       "query_id": "q12",
@@ -408,7 +419,8 @@
       ],
       "citation_count": 2,
       "insufficient_evidence": false,
-      "grounding_rate": 1.0
+      "grounding_rate": 1.0,
+      "reference": "On Windows hosts, launch Celery with --pool=solo to avoid billiard fork-pool semaphore errors during sentence-transformer inference. Outlier detection uses the interquartile range (IQR) fence [Q1 - 1.5*IQR, Q3 + 1.5*IQR] on strictly numeric columns."
     }
   ]
 }

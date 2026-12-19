@@ -6,13 +6,20 @@ import asyncio
 import math
 from pathlib import Path
 
+from unittest.mock import patch
+
+from config import settings
 from eval.run_ragas import (
+    DEFAULT_DATASET_PATH,
+    DEFAULT_REFERENCES_PATH,
     LocalBgeRagasEmbedding,
     build_model_chain,
     compute_nan_safe_summary,
     format_markdown_report,
     load_json,
+    load_references,
     save_json,
+    score_samples_with_ragas_async,
 )
 
 
@@ -86,12 +93,14 @@ def test_compute_nan_safe_summary_and_markdown_table() -> None:
             "faithfulness": 1.0,
             "answer_relevancy": 0.8,
             "context_precision_without_reference": 1.0,
+            "context_recall": 1.0,
         },
         {
             "query_id": "q02",
             "faithfulness": 0.5,
             "answer_relevancy": math.nan,
             "context_precision_without_reference": None,
+            "context_recall": 0.5,
         },
     ]
 
@@ -115,10 +124,17 @@ def test_compute_nan_safe_summary_and_markdown_table() -> None:
         "nan_count": 1,
         "nan_query_ids": ["q02"],
     }
+    assert summary["metrics"]["context_recall"] == {
+        "mean": 0.75,
+        "scored_count": 2,
+        "nan_count": 0,
+        "nan_query_ids": [],
+    }
 
     report = {
         "metadata": {
             "dataset": "benchmark_dataset.json",
+            "references": "ragas_references.json",
             "sample_count": 2,
             "judge_model": "gemini-3.5-flash-lite",
             "embedding_model": "BAAI/bge-small-en-v1.5",
@@ -130,7 +146,90 @@ def test_compute_nan_safe_summary_and_markdown_table() -> None:
     assert "| Faithfulness | 0.7500 | 2/2 |" in md
     assert "| Answer Relevancy | 0.8000 | 1/2 |" in md
     assert "| Context Precision | 1.0000 | 1/2 |" in md
+    assert "| Context Recall | 0.7500 | 2/2 |" in md
     assert "BAAI/bge-small-en-v1.5" in md
+    assert "ragas_references.json" in md
+
+
+def test_ragas_references_cover_all_benchmark_queries() -> None:
+    """Every query ID in benchmark_dataset.json has a non-empty ground-truth reference."""
+    dataset = load_json(DEFAULT_DATASET_PATH)
+    refs = load_references(DEFAULT_REFERENCES_PATH)
+    query_ids = [str(q["id"]) for q in dataset["queries"]]
+    assert len(query_ids) == 12
+    for qid in query_ids:
+        assert qid in refs, f"Missing reference for {qid}"
+        assert refs[qid].strip(), f"Blank reference for {qid}"
+
+
+def test_per_metric_resume_only_calls_judge_for_missing_metrics(tmp_path: Path) -> None:
+    """--resume preserves existing non-NaN metrics and scores only missing ones."""
+    report_path = tmp_path / "ragas_report.json"
+    save_json(
+        report_path,
+        {
+            "metadata": {"dataset": "benchmark_dataset.json"},
+            "results": [
+                {
+                    "query_id": "q01",
+                    "category": "lexical",
+                    "user_input": "PGVECTOR_HNSW_EF_SEARCH",
+                    "grounding_rate": 1.0,
+                    "faithfulness": 1.0,
+                    "answer_relevancy": 0.6306,
+                    "context_precision_without_reference": 1.0,
+                    "judge_models": {
+                        "faithfulness": "gemini-3.5-flash-lite",
+                        "answer_relevancy": "gemini-3.5-flash-lite",
+                        "context_precision_without_reference": "gemini-3.5-flash-lite",
+                    },
+                    "errors": {},
+                }
+            ],
+        },
+    )
+
+    samples_payload = {
+        "metadata": {"dataset": "benchmark_dataset.json"},
+        "samples": [
+            {
+                "query_id": "q01",
+                "category": "lexical",
+                "user_input": "PGVECTOR_HNSW_EF_SEARCH",
+                "retrieved_contexts": ["Set PGVECTOR_HNSW_EF_SEARCH=64."],
+                "response": "Set PGVECTOR_HNSW_EF_SEARCH=64 [1].",
+                "reference": "Set PGVECTOR_HNSW_EF_SEARCH=64.",
+                "grounding_rate": 1.0,
+            }
+        ],
+    }
+
+    called_metrics: list[str] = []
+
+    async def fake_score_metric(metric_key: str, *_args: object, **_kwargs: object) -> tuple[float, str]:
+        called_metrics.append(metric_key)
+        return 1.0, "gemini-3.5-flash-lite"
+
+    with (
+        patch.object(settings, "gemini_api_key", "test-key"),
+        patch("eval.run_ragas._score_metric_with_retry", side_effect=fake_score_metric),
+    ):
+        report = asyncio.run(
+            score_samples_with_ragas_async(
+                samples_payload,
+                report_path,
+                resume=True,
+                judge_delay_seconds=0.0,
+            )
+        )
+
+    assert called_metrics == ["context_recall"]
+    row = report["results"][0]
+    assert row["faithfulness"] == 1.0
+    assert row["answer_relevancy"] == 0.6306
+    assert row["context_precision_without_reference"] == 1.0
+    assert row["context_recall"] == 1.0
+    assert report["summary"]["metrics"]["context_recall"]["mean"] == 1.0
 
 
 def test_build_model_chain_starts_with_primary_and_deduplicates() -> None:
