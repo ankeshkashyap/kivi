@@ -1,0 +1,227 @@
+{
+  "metadata": {
+    "dataset": "benchmark_dataset.json",
+    "ragas_version": "0.4.4",
+    "judge_model": "gemini-3.5-flash-lite",
+    "fallback_models": [
+      "gemini-3.1-flash-lite",
+      "gemini-3.6-flash",
+      "gemini-3.8-flash"
+    ],
+    "models_used": [
+      "gemini-3.1-flash-lite",
+      "gemini-3.5-flash-lite"
+    ],
+    "embedding_model": "BAAI/bge-small-en-v1.5",
+    "generation_model": "gemini-3.5-flash-lite",
+    "sample_count": 12,
+    "retries": 33,
+    "fallbacks_triggered": 9,
+    "evaluated_at": "2026-12-19T11:25:33.589104+00:00"
+  },
+  "summary": {
+    "total_rows": 12,
+    "metrics": {
+      "faithfulness": {
+        "mean": 0.9667,
+        "scored_count": 12,
+        "nan_count": 0,
+        "nan_query_ids": []
+      },
+      "answer_relevancy": {
+        "mean": 0.7784,
+        "scored_count": 12,
+        "nan_count": 0,
+        "nan_query_ids": []
+      },
+      "context_precision_without_reference": {
+        "mean": 0.7083,
+        "scored_count": 12,
+        "nan_count": 0,
+        "nan_query_ids": []
+      }
+    }
+  },
+  "results": [
+    {
+      "query_id": "q01",
+      "category": "lexical",
+      "user_input": "PGVECTOR_HNSW_EF_SEARCH",
+      "grounding_rate": 1.0,
+      "judge_models": {
+        "faithfulness": "gemini-3.5-flash-lite",
+        "answer_relevancy": "gemini-3.5-flash-lite",
+        "context_precision_without_reference": "gemini-3.5-flash-lite"
+      },
+      "errors": {},
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.6306,
+      "context_precision_without_reference": 1.0
+    },
+    {
+      "query_id": "q02",
+      "category": "lexical",
+      "user_input": "CVE-2026-4410",
+      "grounding_rate": 1.0,
+      "judge_models": {
+        "faithfulness": "gemini-3.5-flash-lite",
+        "answer_relevancy": "gemini-3.5-flash-lite",
+        "context_precision_without_reference": "gemini-3.1-flash-lite"
+      },
+      "errors": {},
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.8402,
+      "context_precision_without_reference": 1.0
+    },
+    {
+      "query_id": "q03",
+      "category": "lexical",
+      "user_input": "ASC-606 deferred revenue",
+      "grounding_rate": 1.0,
+      "judge_models": {
+        "faithfulness": "gemini-3.1-flash-lite",
+        "answer_relevancy": "gemini-3.5-flash-lite",
+        "context_precision_without_reference": "gemini-3.5-flash-lite"
+      },
+      "errors": {},
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.8241,
+      "context_precision_without_reference": 1.0
+    },
+    {
+      "query_id": "q04",
+      "category": "lexical",
+      "user_input": "NCT05841209",
+      "grounding_rate": 1.0,
+      "judge_models": {
+        "faithfulness": "gemini-3.5-flash-lite",
+        "answer_relevancy": "gemini-3.5-flash-lite",
+        "context_precision_without_reference": "gemini-3.1-flash-lite"
+      },
+      "errors": {},
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.796,
+      "context_precision_without_reference": 0.0
+    },
+    {
+      "query_id": "q05",
+      "category": "semantic",
+      "user_input": "How does the system prevent users from guessing another tenant's private document IDs?",
+      "grounding_rate": 1.0,
+      "judge_models": {
+        "faithfulness": "gemini-3.5-flash-lite",
+        "answer_relevancy": "gemini-3.5-flash-lite",
+        "context_precision_without_reference": "gemini-3.5-flash-lite"
+      },
+      "errors": {},
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.6539,
+      "context_precision_without_reference": 1.0
+    },
+    {
+      "query_id": "q06",
+      "category": "semantic",
+      "user_input": "How long can the company operate on its current cash reserves without new funding?",
+      "grounding_rate": 1.0,
+      "judge_models": {
+        "faithfulness": "gemini-3.5-flash-lite",
+        "answer_relevancy": "gemini-3.5-flash-lite",
+        "context_precision_without_reference": "gemini-3.1-flash-lite"
+      },
+      "errors": {},
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.7964,
+      "context_precision_without_reference": 1.0
+    },
+    {
+      "query_id": "q07",
+      "category": "semantic",
+      "user_input": "Why did hosting costs drop after changing the database setup?",
+      "grounding_rate": 1.0,
+      "judge_models": {
+        "faithfulness": "gemini-3.1-flash-lite",
+        "answer_relevancy": "gemini-3.5-flash-lite",
+        "context_precision_without_reference": "gemini-3.5-flash-lite"
+      },
+      "errors": {},
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.7076,
+      "context_precision_without_reference": 1.0
+    },
+    {
+      "query_id": "q08",
+      "category": "semantic",
+      "user_input": "Were any dangerous side effects or hospital stays reported in the study?",
+      "grounding_rate": 1.0,
+      "judge_models": {
+        "faithfulness": "gemini-3.5-flash-lite",
+        "answer_relevancy": "gemini-3.1-flash-lite",
+        "context_precision_without_reference": "gemini-3.5-flash-lite"
+      },
+      "errors": {},
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.8008,
+      "context_precision_without_reference": 1.0
+    },
+    {
+      "query_id": "q09",
+      "category": "hybrid",
+      "user_input": "How does Kivi fuse pgvector and full-text results before cross-encoder reranking?",
+      "grounding_rate": 1.0,
+      "judge_models": {
+        "faithfulness": "gemini-3.5-flash-lite",
+        "answer_relevancy": "gemini-3.5-flash-lite",
+        "context_precision_without_reference": "gemini-3.5-flash-lite"
+      },
+      "errors": {},
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.8076,
+      "context_precision_without_reference": 1.0
+    },
+    {
+      "query_id": "q10",
+      "category": "hybrid",
+      "user_input": "How are CSV queries sandboxed in DuckDB memory_limit without running LLM SQL?",
+      "grounding_rate": 1.0,
+      "judge_models": {
+        "faithfulness": "gemini-3.5-flash-lite",
+        "answer_relevancy": "gemini-3.1-flash-lite",
+        "context_precision_without_reference": "gemini-3.5-flash-lite"
+      },
+      "errors": {},
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.8571,
+      "context_precision_without_reference": 0.5
+    },
+    {
+      "query_id": "q11",
+      "category": "hybrid",
+      "user_input": "How are uploaded filenames sanitized and how are fabricated citations prevented?",
+      "grounding_rate": 1.0,
+      "judge_models": {
+        "faithfulness": "gemini-3.5-flash-lite",
+        "answer_relevancy": "gemini-3.5-flash-lite",
+        "context_precision_without_reference": "gemini-3.5-flash-lite"
+      },
+      "errors": {},
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.7214,
+      "context_precision_without_reference": 0.0
+    },
+    {
+      "query_id": "q12",
+      "category": "hybrid",
+      "user_input": "What flag runs Celery on Windows and how are outliers detected in DuckDB?",
+      "grounding_rate": 1.0,
+      "judge_models": {
+        "faithfulness": "gemini-3.1-flash-lite",
+        "answer_relevancy": "gemini-3.1-flash-lite",
+        "context_precision_without_reference": "gemini-3.5-flash-lite"
+      },
+      "errors": {},
+      "faithfulness": 0.6,
+      "answer_relevancy": 0.9052,
+      "context_precision_without_reference": 0.0
+    }
+  ]
+}

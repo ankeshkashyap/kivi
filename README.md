@@ -101,14 +101,16 @@ npm run build
 npm run lint
 ```
 
-### Local Retrieval & Citation Faithfulness Benchmark (`₹0`)
-Runs **Lexical-Only**, **Dense-Only** (`BAAI/bge-small-en-v1.5`), **Hybrid RRF** (`k=60`), and **Hybrid RRF + Rerank** (`ms-marco-MiniLM-L6-v2`) locally over `backend/eval/benchmark_dataset.json`:
+## Evaluation & Benchmarks
+
+Both suites evaluate the same public, reproducible corpus (`backend/eval/benchmark_dataset.json`: 18 chunks, 12 queries, `top_k=5`) at `₹0` cost.
+
+### 1. Deterministic Retrieval & Citation Benchmark (`eval/run_benchmark.py` — CI/CD, 0 API calls, `₹0`)
+Runs **Lexical-Only**, **Dense-Only** (`BAAI/bge-small-en-v1.5`), **Hybrid RRF** (`k=60`), and **Hybrid RRF + Rerank** (`ms-marco-MiniLM-L6-v2`) locally:
 ```powershell
 cd backend
 ..\.venv\Scripts\python.exe -m eval.run_benchmark --rerank
 ```
-
-Recorded local benchmark results (18 chunks, 12 queries, `k=5`):
 
 | Mode | Recall@5 | MRR | nDCG@5 |
 |---|---:|---:|---:|
@@ -116,3 +118,24 @@ Recorded local benchmark results (18 chunks, 12 queries, `k=5`):
 | Dense-Only | 1.0000 | 0.9444 | 0.9450 |
 | Hybrid RRF | 1.0000 | 0.8750 | 0.9129 |
 | Hybrid RRF + Rerank | 1.0000 | 1.0000 | 1.0000 |
+
+Citation faithfulness checks:
+- `fully_grounded`: `grounding_rate=1.00` (`2/2`, `orphans=[]`, `ungrounded=[]`)
+- `orphan_and_ungrounded_detection`: `grounding_rate=0.33` (`1/3`, `orphans=[9]`, `ungrounded=[2]`)
+
+### 2. End-to-End RAGAS Evaluation (`eval/run_ragas.py` — 12 public queries, `₹0`)
+Collects real Hybrid RRF + cross-encoder retrievals and structured Gemini citation answers into `backend/eval/ragas_samples.json`, then scores reference-free RAGAS metrics sequentially into `backend/eval/ragas_report.json` (`--reuse-samples` and `--resume` supported):
+```powershell
+cd backend
+..\.venv\Scripts\python.exe -m eval.run_ragas
+```
+
+- **Judge LLM:** `gemini-3.5-flash-lite` (`temperature=0`, automatic fallback to `gemini-3.1-flash-lite` / `gemini-3.6-flash` / `gemini-3.8-flash` on `429`/`503`)
+- **Embeddings:** `BAAI/bge-small-en-v1.5` (local CPU, 0 external embedding API calls)
+- **Sample count:** 12 public queries (`0` NaN rows; RAGAS `0.4.4`, `RAGAS_DO_NOT_TRACK=true`)
+
+| Metric | Score | Valid Rows |
+|---|---:|---:|
+| Faithfulness | 0.9667 | 12/12 |
+| Answer Relevancy | 0.7784 | 12/12 |
+| Context Precision | 0.7083 | 12/12 |

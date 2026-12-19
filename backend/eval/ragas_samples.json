@@ -1,0 +1,414 @@
+{
+  "metadata": {
+    "dataset": "benchmark_dataset.json",
+    "corpus_size": 18,
+    "sample_count": 12,
+    "top_k": 5,
+    "generation_model": "gemini-3.5-flash-lite",
+    "embedding_model": "BAAI/bge-small-en-v1.5",
+    "reranker_model": "cross-encoder/ms-marco-MiniLM-L6-v2",
+    "collected_at": "2026-12-19T11:19:16.709820+00:00"
+  },
+  "samples": [
+    {
+      "query_id": "q01",
+      "category": "lexical",
+      "user_input": "PGVECTOR_HNSW_EF_SEARCH",
+      "retrieved_contexts": [
+        "Set PGVECTOR_HNSW_EF_SEARCH=64 in production when query recall drops on high-dimensional BGE-small-en-v1.5 384-dim embeddings.",
+        "Kivi combines pgvector cosine similarity with PostgreSQL tsvector full-text search using Reciprocal Rank Fusion (RRF) with smoothing constant k=60.",
+        "Cloud infrastructure expenditure fell by 38% year-over-year after migrating vector storage from managed SaaS endpoints to self-hosted pgvector.",
+        "After RRF merges dense and lexical candidate lists, the CPU cross-encoder ms-marco-MiniLM-L6-v2 re-scores the top 20 passages for final ordering.",
+        "Cross-workspace access checks return HTTP 404 rather than 403 so unauthorized callers cannot enumerate foreign workspace or document UUIDs."
+      ],
+      "retrieved_chunk_ids": [
+        "rag-02",
+        "rag-01",
+        "fin-02",
+        "rag-03",
+        "sec-03"
+      ],
+      "relevant_chunk_ids": [
+        "rag-02"
+      ],
+      "response": "When query recall drops on high-dimensional BGE-small-en-v1.5 384-dim embeddings in production, set PGVECTOR_HNSW_EF_SEARCH=64 [1].",
+      "document_titles": [
+        "hybrid-rag-architecture.pdf",
+        "hybrid-rag-architecture.pdf",
+        "q4-financial-audit.pdf",
+        "hybrid-rag-architecture.pdf",
+        "security-advisory-log.md"
+      ],
+      "citation_count": 1,
+      "insufficient_evidence": false,
+      "grounding_rate": 1.0
+    },
+    {
+      "query_id": "q02",
+      "category": "lexical",
+      "user_input": "CVE-2026-4410",
+      "retrieved_contexts": [
+        "Advisory CVE-2026-4410 patched a ZIP-bomb decompression issue in OOXML parsers by enforcing a 50 MB uncompressed XML entry cap.",
+        "Trial NCT05841209 enrolled 420 adult participants across 14 outpatient cardiology clinics to evaluate systolic blood pressure reduction.",
+        "Under ASC-606 deferred revenue recognition rules, annual enterprise subscriptions are amortized ratably over 12 billing periods.",
+        "Adverse events were mild and transient, with zero treatment-related hospitalizations or serious cardiac arrhythmias observed.",
+        "Operating cash flow reserves cover 19 months of runway without raising external venture debt or diluting existing shareholders."
+      ],
+      "retrieved_chunk_ids": [
+        "sec-01",
+        "clin-01",
+        "fin-01",
+        "clin-03",
+        "fin-04"
+      ],
+      "relevant_chunk_ids": [
+        "sec-01"
+      ],
+      "response": "Advisory CVE-2026-4410 patched a ZIP-bomb decompression issue in OOXML parsers by enforcing a 50 MB uncompressed XML entry cap [1].",
+      "document_titles": [
+        "security-advisory-log.md",
+        "clinical-trial-protocol.pdf",
+        "q4-financial-audit.pdf",
+        "clinical-trial-protocol.pdf",
+        "q4-financial-audit.pdf"
+      ],
+      "citation_count": 1,
+      "insufficient_evidence": false,
+      "grounding_rate": 1.0
+    },
+    {
+      "query_id": "q03",
+      "category": "lexical",
+      "user_input": "ASC-606 deferred revenue",
+      "retrieved_contexts": [
+        "Under ASC-606 deferred revenue recognition rules, annual enterprise subscriptions are amortized ratably over 12 billing periods.",
+        "Advisory CVE-2026-4410 patched a ZIP-bomb decompression issue in OOXML parsers by enforcing a 50 MB uncompressed XML entry cap.",
+        "Operating cash flow reserves cover 19 months of runway without raising external venture debt or diluting existing shareholders.",
+        "Net dollar retention reached 118.4% in Q4, driven by multi-seat expansion in regulated healthcare and legal compliance teams.",
+        "Adverse events were mild and transient, with zero treatment-related hospitalizations or serious cardiac arrhythmias observed."
+      ],
+      "retrieved_chunk_ids": [
+        "fin-01",
+        "sec-01",
+        "fin-04",
+        "fin-03",
+        "clin-03"
+      ],
+      "relevant_chunk_ids": [
+        "fin-01"
+      ],
+      "response": "Under ASC-606 deferred revenue recognition rules, annual enterprise subscriptions are amortized ratably over 12 billing periods [1].",
+      "document_titles": [
+        "q4-financial-audit.pdf",
+        "security-advisory-log.md",
+        "q4-financial-audit.pdf",
+        "q4-financial-audit.pdf",
+        "clinical-trial-protocol.pdf"
+      ],
+      "citation_count": 1,
+      "insufficient_evidence": false,
+      "grounding_rate": 1.0
+    },
+    {
+      "query_id": "q04",
+      "category": "lexical",
+      "user_input": "NCT05841209",
+      "retrieved_contexts": [
+        "Trial NCT05841209 enrolled 420 adult participants across 14 outpatient cardiology clinics to evaluate systolic blood pressure reduction.",
+        "Advisory CVE-2026-4410 patched a ZIP-bomb decompression issue in OOXML parsers by enforcing a 50 MB uncompressed XML entry cap.",
+        "Cross-workspace access checks return HTTP 404 rather than 403 so unauthorized callers cannot enumerate foreign workspace or document UUIDs.",
+        "Adverse events were mild and transient, with zero treatment-related hospitalizations or serious cardiac arrhythmias observed.",
+        "Under ASC-606 deferred revenue recognition rules, annual enterprise subscriptions are amortized ratably over 12 billing periods."
+      ],
+      "retrieved_chunk_ids": [
+        "clin-01",
+        "sec-01",
+        "sec-03",
+        "clin-03",
+        "fin-01"
+      ],
+      "relevant_chunk_ids": [
+        "clin-01"
+      ],
+      "response": "Trial NCT05841209 enrolled 420 adult participants across 14 outpatient cardiology clinics to evaluate systolic blood pressure reduction [1]. Adverse events were mild and transient, with zero treatment-related hospitalizations or serious cardiac arrhythmias observed [4].",
+      "document_titles": [
+        "clinical-trial-protocol.pdf",
+        "security-advisory-log.md",
+        "security-advisory-log.md",
+        "clinical-trial-protocol.pdf",
+        "q4-financial-audit.pdf"
+      ],
+      "citation_count": 2,
+      "insufficient_evidence": false,
+      "grounding_rate": 1.0
+    },
+    {
+      "query_id": "q05",
+      "category": "semantic",
+      "user_input": "How does the system prevent users from guessing another tenant's private document IDs?",
+      "retrieved_contexts": [
+        "Cross-workspace access checks return HTTP 404 rather than 403 so unauthorized callers cannot enumerate foreign workspace or document UUIDs.",
+        "Every generated claim must cite an inline bracket marker [N] mapped server-side to a real chunk_id inside the active workspace; fabricated IDs are stripped.",
+        "Outlier detection uses the interquartile range (IQR) fence [Q1 - 1.5*IQR, Q3 + 1.5*IQR] on strictly numeric columns.",
+        "Path-traversal filenames such as ../../etc/passwd are stripped to their basename and prefixed with a server-generated UUID inside UPLOAD_DIR.",
+        "DuckDB runs in-memory with memory_limit='256MB', threads=2, and enable_external_access=false to block local filesystem reads."
+      ],
+      "retrieved_chunk_ids": [
+        "sec-03",
+        "rag-04",
+        "duck-03",
+        "sec-02",
+        "duck-02"
+      ],
+      "relevant_chunk_ids": [
+        "sec-03"
+      ],
+      "response": "Cross-workspace access checks return HTTP 404 instead of 403 to prevent unauthorized callers from enumerating foreign workspace or document UUIDs [1].",
+      "document_titles": [
+        "security-advisory-log.md",
+        "hybrid-rag-architecture.pdf",
+        "duckdb-sandbox-spec.md",
+        "security-advisory-log.md",
+        "duckdb-sandbox-spec.md"
+      ],
+      "citation_count": 1,
+      "insufficient_evidence": false,
+      "grounding_rate": 1.0
+    },
+    {
+      "query_id": "q06",
+      "category": "semantic",
+      "user_input": "How long can the company operate on its current cash reserves without new funding?",
+      "retrieved_contexts": [
+        "Operating cash flow reserves cover 19 months of runway without raising external venture debt or diluting existing shareholders.",
+        "Under ASC-606 deferred revenue recognition rules, annual enterprise subscriptions are amortized ratably over 12 billing periods.",
+        "Net dollar retention reached 118.4% in Q4, driven by multi-seat expansion in regulated healthcare and legal compliance teams.",
+        "Adverse events were mild and transient, with zero treatment-related hospitalizations or serious cardiac arrhythmias observed.",
+        "Patients in the treatment arm showed a mean 11.2 mmHg reduction in ambulatory systolic pressure at week 24 compared to placebo."
+      ],
+      "retrieved_chunk_ids": [
+        "fin-04",
+        "fin-01",
+        "fin-03",
+        "clin-03",
+        "clin-02"
+      ],
+      "relevant_chunk_ids": [
+        "fin-04"
+      ],
+      "response": "Operating cash flow reserves cover 19 months of runway without raising external venture debt or diluting existing shareholders [1].",
+      "document_titles": [
+        "q4-financial-audit.pdf",
+        "q4-financial-audit.pdf",
+        "q4-financial-audit.pdf",
+        "clinical-trial-protocol.pdf",
+        "clinical-trial-protocol.pdf"
+      ],
+      "citation_count": 1,
+      "insufficient_evidence": false,
+      "grounding_rate": 1.0
+    },
+    {
+      "query_id": "q07",
+      "category": "semantic",
+      "user_input": "Why did hosting costs drop after changing the database setup?",
+      "retrieved_contexts": [
+        "Cloud infrastructure expenditure fell by 38% year-over-year after migrating vector storage from managed SaaS endpoints to self-hosted pgvector.",
+        "CSV analytical queries never execute LLM-generated SQL or Python; the planner emits a typed AnalyticalPlan JSON validated against column schemas.",
+        "Net dollar retention reached 118.4% in Q4, driven by multi-seat expansion in regulated healthcare and legal compliance teams.",
+        "After RRF merges dense and lexical candidate lists, the CPU cross-encoder ms-marco-MiniLM-L6-v2 re-scores the top 20 passages for final ordering.",
+        "On Windows hosts, launch Celery with --pool=solo to avoid billiard fork-pool semaphore errors during sentence-transformer inference."
+      ],
+      "retrieved_chunk_ids": [
+        "fin-02",
+        "duck-01",
+        "fin-03",
+        "rag-03",
+        "ops-01"
+      ],
+      "relevant_chunk_ids": [
+        "fin-02"
+      ],
+      "response": "Cloud infrastructure expenditure fell by 38% year-over-year after migrating vector storage from managed SaaS endpoints to self-hosted pgvector [1].",
+      "document_titles": [
+        "q4-financial-audit.pdf",
+        "duckdb-sandbox-spec.md",
+        "q4-financial-audit.pdf",
+        "hybrid-rag-architecture.pdf",
+        "celery-worker-runbook.md"
+      ],
+      "citation_count": 1,
+      "insufficient_evidence": false,
+      "grounding_rate": 1.0
+    },
+    {
+      "query_id": "q08",
+      "category": "semantic",
+      "user_input": "Were any dangerous side effects or hospital stays reported in the study?",
+      "retrieved_contexts": [
+        "Adverse events were mild and transient, with zero treatment-related hospitalizations or serious cardiac arrhythmias observed.",
+        "Patients in the treatment arm showed a mean 11.2 mmHg reduction in ambulatory systolic pressure at week 24 compared to placebo.",
+        "Trial NCT05841209 enrolled 420 adult participants across 14 outpatient cardiology clinics to evaluate systolic blood pressure reduction.",
+        "Net dollar retention reached 118.4% in Q4, driven by multi-seat expansion in regulated healthcare and legal compliance teams.",
+        "Operating cash flow reserves cover 19 months of runway without raising external venture debt or diluting existing shareholders."
+      ],
+      "retrieved_chunk_ids": [
+        "clin-03",
+        "clin-02",
+        "clin-01",
+        "fin-03",
+        "fin-04"
+      ],
+      "relevant_chunk_ids": [
+        "clin-03"
+      ],
+      "response": "Adverse events were mild and transient, with zero treatment-related hospitalizations or serious cardiac arrhythmias observed [1].",
+      "document_titles": [
+        "clinical-trial-protocol.pdf",
+        "clinical-trial-protocol.pdf",
+        "clinical-trial-protocol.pdf",
+        "q4-financial-audit.pdf",
+        "q4-financial-audit.pdf"
+      ],
+      "citation_count": 1,
+      "insufficient_evidence": false,
+      "grounding_rate": 1.0
+    },
+    {
+      "query_id": "q09",
+      "category": "hybrid",
+      "user_input": "How does Kivi fuse pgvector and full-text results before cross-encoder reranking?",
+      "retrieved_contexts": [
+        "Kivi combines pgvector cosine similarity with PostgreSQL tsvector full-text search using Reciprocal Rank Fusion (RRF) with smoothing constant k=60.",
+        "After RRF merges dense and lexical candidate lists, the CPU cross-encoder ms-marco-MiniLM-L6-v2 re-scores the top 20 passages for final ordering.",
+        "Set PGVECTOR_HNSW_EF_SEARCH=64 in production when query recall drops on high-dimensional BGE-small-en-v1.5 384-dim embeddings.",
+        "Cloud infrastructure expenditure fell by 38% year-over-year after migrating vector storage from managed SaaS endpoints to self-hosted pgvector.",
+        "Cross-workspace access checks return HTTP 404 rather than 403 so unauthorized callers cannot enumerate foreign workspace or document UUIDs."
+      ],
+      "retrieved_chunk_ids": [
+        "rag-01",
+        "rag-03",
+        "rag-02",
+        "fin-02",
+        "sec-03"
+      ],
+      "relevant_chunk_ids": [
+        "rag-01",
+        "rag-03"
+      ],
+      "response": "Kivi combines pgvector cosine similarity with PostgreSQL tsvector full-text search using Reciprocal Rank Fusion (RRF) with a smoothing constant of k=60 [1].",
+      "document_titles": [
+        "hybrid-rag-architecture.pdf",
+        "hybrid-rag-architecture.pdf",
+        "hybrid-rag-architecture.pdf",
+        "q4-financial-audit.pdf",
+        "security-advisory-log.md"
+      ],
+      "citation_count": 1,
+      "insufficient_evidence": false,
+      "grounding_rate": 1.0
+    },
+    {
+      "query_id": "q10",
+      "category": "hybrid",
+      "user_input": "How are CSV queries sandboxed in DuckDB memory_limit without running LLM SQL?",
+      "retrieved_contexts": [
+        "DuckDB runs in-memory with memory_limit='256MB', threads=2, and enable_external_access=false to block local filesystem reads.",
+        "CSV analytical queries never execute LLM-generated SQL or Python; the planner emits a typed AnalyticalPlan JSON validated against column schemas.",
+        "Set PGVECTOR_HNSW_EF_SEARCH=64 in production when query recall drops on high-dimensional BGE-small-en-v1.5 384-dim embeddings.",
+        "Cross-workspace access checks return HTTP 404 rather than 403 so unauthorized callers cannot enumerate foreign workspace or document UUIDs.",
+        "Path-traversal filenames such as ../../etc/passwd are stripped to their basename and prefixed with a server-generated UUID inside UPLOAD_DIR."
+      ],
+      "retrieved_chunk_ids": [
+        "duck-02",
+        "duck-01",
+        "rag-02",
+        "sec-03",
+        "sec-02"
+      ],
+      "relevant_chunk_ids": [
+        "duck-01",
+        "duck-02"
+      ],
+      "response": "DuckDB runs in-memory with a memory limit of '256MB', two threads, and enable_external_access set to false to block local filesystem reads [1]. Additionally, CSV analytical queries do not execute LLM-generated SQL or Python; instead, the planner emits a typed AnalyticalPlan JSON that is validated against column schemas [2].",
+      "document_titles": [
+        "duckdb-sandbox-spec.md",
+        "duckdb-sandbox-spec.md",
+        "hybrid-rag-architecture.pdf",
+        "security-advisory-log.md",
+        "security-advisory-log.md"
+      ],
+      "citation_count": 2,
+      "insufficient_evidence": false,
+      "grounding_rate": 1.0
+    },
+    {
+      "query_id": "q11",
+      "category": "hybrid",
+      "user_input": "How are uploaded filenames sanitized and how are fabricated citations prevented?",
+      "retrieved_contexts": [
+        "Every generated claim must cite an inline bracket marker [N] mapped server-side to a real chunk_id inside the active workspace; fabricated IDs are stripped.",
+        "Path-traversal filenames such as ../../etc/passwd are stripped to their basename and prefixed with a server-generated UUID inside UPLOAD_DIR.",
+        "Advisory CVE-2026-4410 patched a ZIP-bomb decompression issue in OOXML parsers by enforcing a 50 MB uncompressed XML entry cap.",
+        "Cross-workspace access checks return HTTP 404 rather than 403 so unauthorized callers cannot enumerate foreign workspace or document UUIDs.",
+        "Under ASC-606 deferred revenue recognition rules, annual enterprise subscriptions are amortized ratably over 12 billing periods."
+      ],
+      "retrieved_chunk_ids": [
+        "rag-04",
+        "sec-02",
+        "sec-01",
+        "sec-03",
+        "fin-01"
+      ],
+      "relevant_chunk_ids": [
+        "sec-02",
+        "rag-04"
+      ],
+      "response": "Path-traversal filenames are stripped to their basename and prefixed with a server-generated UUID inside UPLOAD_DIR [2]. Additionally, every generated claim must cite an inline bracket marker that is mapped server-side to a real chunk_id inside the active workspace, and fabricated IDs are stripped [1].",
+      "document_titles": [
+        "hybrid-rag-architecture.pdf",
+        "security-advisory-log.md",
+        "security-advisory-log.md",
+        "security-advisory-log.md",
+        "q4-financial-audit.pdf"
+      ],
+      "citation_count": 2,
+      "insufficient_evidence": false,
+      "grounding_rate": 1.0
+    },
+    {
+      "query_id": "q12",
+      "category": "hybrid",
+      "user_input": "What flag runs Celery on Windows and how are outliers detected in DuckDB?",
+      "retrieved_contexts": [
+        "Outlier detection uses the interquartile range (IQR) fence [Q1 - 1.5*IQR, Q3 + 1.5*IQR] on strictly numeric columns.",
+        "On Windows hosts, launch Celery with --pool=solo to avoid billiard fork-pool semaphore errors during sentence-transformer inference.",
+        "DuckDB runs in-memory with memory_limit='256MB', threads=2, and enable_external_access=false to block local filesystem reads.",
+        "Set PGVECTOR_HNSW_EF_SEARCH=64 in production when query recall drops on high-dimensional BGE-small-en-v1.5 384-dim embeddings.",
+        "Adverse events were mild and transient, with zero treatment-related hospitalizations or serious cardiac arrhythmias observed."
+      ],
+      "retrieved_chunk_ids": [
+        "duck-03",
+        "ops-01",
+        "duck-02",
+        "rag-02",
+        "clin-03"
+      ],
+      "relevant_chunk_ids": [
+        "ops-01",
+        "duck-03"
+      ],
+      "response": "On Windows hosts, Celery should be launched with the flag --pool=solo to avoid billiard fork-pool semaphore errors [2]. In DuckDB, outlier detection uses the interquartile range (IQR) fence [Q1 - 1.5*IQR, Q3 + 1.5*IQR] on strictly numeric columns [1].",
+      "document_titles": [
+        "duckdb-sandbox-spec.md",
+        "celery-worker-runbook.md",
+        "duckdb-sandbox-spec.md",
+        "hybrid-rag-architecture.pdf",
+        "clinical-trial-protocol.pdf"
+      ],
+      "citation_count": 2,
+      "insufficient_evidence": false,
+      "grounding_rate": 1.0
+    }
+  ]
+}
