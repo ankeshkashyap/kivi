@@ -7,8 +7,9 @@
  * Color 3 (Triadic Accent, 167 deg): Signal Vermilion (#F25C2A)
  */
 
-:root {
-  /* Layer 1: Primitive Tokens */
+:root,
+[data-theme="dark"] {
+  /* Layer 1: Primitive Tokens (Dark Obsidian Triad) */
   --kivi-basalt-950: #0a0b0c;
   --kivi-basalt-900: #121416;
   --kivi-basalt-850: #16181a;
@@ -26,15 +27,21 @@
   --kivi-vermilion-border: rgba(242, 92, 42, 0.5);
 
   --kivi-hairline: rgba(255, 255, 255, 0.08);
+  --kivi-hairline-subtle: rgba(255, 255, 255, 0.06);
   --kivi-hairline-strong: rgba(26, 225, 232, 0.36);
   --kivi-bevel-highlight: rgba(196, 249, 251, 0.07);
 
   /* Layer 2: Semantic Tokens */
   --color-bg-canvas: var(--kivi-basalt-950);
+  --color-bg-sidebar: #111316;
+  --color-bg-composer: #121417;
   --color-bg-surface: var(--kivi-basalt-900);
   --color-bg-elevated: var(--kivi-basalt-850);
+  --color-bg-card: rgba(21, 24, 28, 0.72);
+  --color-bg-card-active: #15181c;
   --color-bg-subtle: var(--kivi-basalt-800);
   --color-border: var(--kivi-hairline);
+  --color-border-subtle: var(--kivi-hairline-subtle);
   --color-border-strong: var(--kivi-hairline-strong);
 
   --color-ink-display: var(--kivi-cyan-100);
@@ -49,6 +56,8 @@
   --color-accent-soft: var(--kivi-vermilion-tint);
   --color-accent-border: var(--kivi-vermilion-border);
   --color-accent-ink: var(--kivi-basalt-950);
+  --color-citation-highlight: rgba(26, 225, 232, 0.12);
+  --color-citation-segment-hover: rgba(242, 92, 42, 0.12);
 
   --color-danger: var(--kivi-vermilion-500);
   --color-danger-soft: var(--kivi-vermilion-tint);
@@ -66,6 +75,41 @@
   --btn-primary-bg: var(--color-accent);
   --btn-primary-bg-hover: var(--color-accent-hover);
   --btn-primary-fg: var(--color-accent-ink);
+}
+
+[data-theme="light"] {
+  /* Layer 1 & 2: Archival Paper & Honed Limestone Light Theme */
+  --color-bg-canvas: #f3efe6;
+  --color-bg-sidebar: #ece6d9;
+  --color-bg-composer: #faf7f1;
+  --color-bg-surface: #faf7f1;
+  --color-bg-elevated: #f3efe6;
+  --color-bg-card: rgba(250, 247, 241, 0.86);
+  --color-bg-card-active: #faf7f1;
+  --color-bg-subtle: rgba(24, 26, 29, 0.06);
+
+  --color-border: rgba(24, 26, 29, 0.09);
+  --color-border-subtle: rgba(24, 26, 29, 0.07);
+  --color-border-strong: rgba(24, 26, 29, 0.18);
+
+  --color-ink-display: #181a1d;
+  --color-ink-primary: #272a2f;
+  --color-ink-secondary: #4b5058;
+  --color-ink-muted: #6e737b;
+
+  --color-cyan: #0a7a82;
+  --color-accent: #d9481a;
+  --color-accent-hover: #c23e14;
+  --color-accent-pressed: #a63410;
+  --color-accent-soft: rgba(217, 72, 26, 0.1);
+  --color-accent-border: rgba(217, 72, 26, 0.42);
+  --color-accent-ink: #faf7f1;
+  --color-citation-highlight: rgba(10, 122, 130, 0.11);
+  --color-citation-segment-hover: rgba(217, 72, 26, 0.09);
+
+  --color-danger: #d9481a;
+  --color-danger-soft: rgba(217, 72, 26, 0.1);
+  --panel-shadow: 0 16px 40px rgba(24, 26, 29, 0.12);
 }
 
 @theme inline {
@@ -145,6 +189,40 @@ body,
   color: transparent;
 }
 
+/* Light Mode Paper-Concrete Tactile Surfaces (PNG textures, zero CSS gradients) */
+[data-theme="light"] .surface-concrete {
+  background-color: #e8e2d5;
+  background-image: url("/textures/concrete-white.png");
+  background-repeat: repeat;
+  background-size: 512px 512px;
+}
+
+[data-theme="light"] .surface-paper {
+  background-color: #faf7f1;
+  background-image: url("/textures/paper-slightly-crumbled.png");
+  background-repeat: repeat;
+  background-size: 512px 512px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.7),
+    inset 0 -1px 0 rgba(24, 26, 29, 0.05);
+}
+
+[data-theme="light"] .surface-smoked-glass {
+  background-color: rgba(243, 239, 230, 0.9);
+  background-image: none;
+  backdrop-filter: blur(12px) saturate(110%);
+  -webkit-backdrop-filter: blur(12px) saturate(110%);
+  border-color: rgba(24, 26, 29, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    0 16px 40px rgba(24, 26, 29, 0.12);
+}
+
+[data-theme="light"] .kivi-pdf-mark {
+  background-color: rgba(217, 72, 26, 0.22);
+  outline: 1px solid rgba(217, 72, 26, 0.65);
+}
+
 /* Custom Dark Obsidian Scrollbars (3-color triad: Basalt, Cyan, Signal Vermilion) */
 * {
   scrollbar-width: thin;
@@ -178,4 +256,29 @@ body,
 
 *::-webkit-scrollbar-corner {
   background: #0a0b0c;
+}
+
+/* Light Mode Archival Paper Scrollbars */
+[data-theme="light"] * {
+  scrollbar-color: #c2b9a9 #e8e2d5;
+}
+
+[data-theme="light"] *::-webkit-scrollbar-track,
+[data-theme="light"] *::-webkit-scrollbar-corner {
+  background: #e8e2d5;
+}
+
+[data-theme="light"] *::-webkit-scrollbar-thumb {
+  background-color: #c2b9a9;
+  border: 1px solid rgba(24, 26, 29, 0.12);
+}
+
+[data-theme="light"] *::-webkit-scrollbar-thumb:hover {
+  background-color: #0a7a82;
+  border-color: #0a7a82;
+}
+
+[data-theme="light"] *::-webkit-scrollbar-thumb:active {
+  background-color: #d9481a;
+  border-color: #d9481a;
 }

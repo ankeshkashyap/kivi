@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { useTheme } from '../hooks/useTheme';
 
 const PARTICLE_COUNT = 90_000;
 
@@ -26,11 +27,16 @@ const PHYSICS_CONFIG = {
   maxSubSteps: 6,
 };
 
-// Strict 3-color triad palette
+// Strict 3-color triad palette (Dark Obsidian vs Archival Paper)
 const ICE_CYAN = { r: 196 / 255, g: 249 / 255, b: 251 / 255 }; // #C4F9FB
 const ELECTRIC_CYAN = { r: 26 / 255, g: 225 / 255, b: 232 / 255 }; // #1AE1E8
 const CREST_CYAN = new THREE.Color('#E0FCFD');
 const EMBER_VERMILION = new THREE.Color('#F25C2A');
+
+const LIGHT_CHARCOAL = { r: 28 / 255, g: 31 / 255, b: 36 / 255 }; // #1C1F24
+const LIGHT_TEAL = { r: 10 / 255, g: 122 / 255, b: 130 / 255 }; // #0A7A82
+const LIGHT_CREST_TEAL = new THREE.Color('#0E9AA4');
+const LIGHT_VERMILION = new THREE.Color('#D9481A');
 
 const VERTEX_SHADER = /* glsl */ `
   attribute vec3 aBaseColor;
@@ -196,8 +202,46 @@ export function ParticleLogoCanvas({
   logoSrc = '/logo.png',
   className = '',
 }: ParticleLogoCanvasProps) {
+  const { theme } = useTheme();
+  const themeRef = useRef(theme);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [fallback, setFallback] = useState(false);
+
+  const liveThemeTargetRef = useRef<{
+    colorAttr: THREE.BufferAttribute;
+    baseColors: Float32Array;
+    isPrimaryArm: Uint8Array;
+    luminances: Float32Array;
+    material: THREE.ShaderMaterial;
+    renderOnce: () => void;
+  } | null>(null);
+
+  useEffect(() => {
+    themeRef.current = theme;
+    const target = liveThemeTargetRef.current;
+    if (!target) return;
+
+    const isLight = theme === 'light';
+    const primary = isLight ? LIGHT_TEAL : ELECTRIC_CYAN;
+    const secondary = isLight ? LIGHT_CHARCOAL : ICE_CYAN;
+    const { baseColors, isPrimaryArm, luminances, colorAttr, material, renderOnce } =
+      target;
+
+    for (let i = 0; i < PARTICLE_COUNT; i += 1) {
+      const tint = isPrimaryArm[i] ? primary : secondary;
+      const lum = luminances[i];
+      const base = i * 3;
+      baseColors[base] = Math.min(1, tint.r * lum);
+      baseColors[base + 1] = Math.min(1, tint.g * lum);
+      baseColors[base + 2] = Math.min(1, tint.b * lum);
+    }
+    colorAttr.needsUpdate = true;
+    material.uniforms.uCrestColor.value = isLight ? LIGHT_CREST_TEAL : CREST_CYAN;
+    material.uniforms.uEmberColor.value = isLight ? LIGHT_VERMILION : EMBER_VERMILION;
+    material.blending = isLight ? THREE.NormalBlending : THREE.AdditiveBlending;
+    material.needsUpdate = true;
+    renderOnce();
+  }, [theme]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -294,6 +338,8 @@ export function ParticleLogoCanvas({
       const origins = new Float32Array(PARTICLE_COUNT * 3);
       const velocities = new Float32Array(PARTICLE_COUNT * 3);
       const baseColors = new Float32Array(PARTICLE_COUNT * 3);
+      const isPrimaryArmArr = new Uint8Array(PARTICLE_COUNT);
+      const luminances = new Float32Array(PARTICLE_COUNT);
       const sizes = new Float32Array(PARTICLE_COUNT);
       const energies = new Float32Array(PARTICLE_COUNT);
       const stiffnesses = new Float32Array(PARTICLE_COUNT);
@@ -328,13 +374,22 @@ export function ParticleLogoCanvas({
         origins[base + 1] = oy;
         origins[base + 2] = oz;
 
-        // Sculptural Cyan shading with subtle per-particle luminance variation
+        // Sculptural shading with subtle per-particle luminance variation
         const cBase = pxIdx * 4;
         const srcR = imageData[cBase];
         const srcB = imageData[cBase + 2];
         const isPrimaryArm = srcB - srcR > 25;
-        const tint = isPrimaryArm ? ELECTRIC_CYAN : ICE_CYAN;
+        const isLightInit = themeRef.current === 'light';
+        const tint = isPrimaryArm
+          ? isLightInit
+            ? LIGHT_TEAL
+            : ELECTRIC_CYAN
+          : isLightInit
+            ? LIGHT_CHARCOAL
+            : ICE_CYAN;
         const lum = 0.82 + Math.random() * 0.24;
+        isPrimaryArmArr[i] = isPrimaryArm ? 1 : 0;
+        luminances[i] = lum;
 
         baseColors[base] = Math.min(1, tint.r * lum);
         baseColors[base + 1] = Math.min(1, tint.g * lum);
@@ -352,21 +407,23 @@ export function ParticleLogoCanvas({
 
       geometry = new THREE.BufferGeometry();
       const positionAttr = new THREE.BufferAttribute(positions, 3);
+      const colorAttr = new THREE.BufferAttribute(baseColors, 3);
       const energyAttr = new THREE.BufferAttribute(energies, 1);
       geometry.setAttribute('position', positionAttr);
-      geometry.setAttribute('aBaseColor', new THREE.BufferAttribute(baseColors, 3));
+      geometry.setAttribute('aBaseColor', colorAttr);
       geometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
       geometry.setAttribute('aEnergy', energyAttr);
 
+      const isLightNow = themeRef.current === 'light';
       material = new THREE.ShaderMaterial({
         vertexShader: VERTEX_SHADER,
         fragmentShader: FRAGMENT_SHADER,
         uniforms: {
           uPixelRatio: { value: pixelRatio },
-          uCrestColor: { value: CREST_CYAN },
-          uEmberColor: { value: EMBER_VERMILION },
+          uCrestColor: { value: isLightNow ? LIGHT_CREST_TEAL : CREST_CYAN },
+          uEmberColor: { value: isLightNow ? LIGHT_VERMILION : EMBER_VERMILION },
         },
-        blending: THREE.AdditiveBlending,
+        blending: isLightNow ? THREE.NormalBlending : THREE.AdditiveBlending,
         depthWrite: false,
         transparent: true,
       });
@@ -430,6 +487,15 @@ export function ParticleLogoCanvas({
       const renderFrame = () => {
         if (!renderer || disposed) return;
         renderer.render(scene, camera);
+      };
+
+      liveThemeTargetRef.current = {
+        colorAttr,
+        baseColors,
+        isPrimaryArm: isPrimaryArmArr,
+        luminances,
+        material,
+        renderOnce: renderFrame,
       };
 
       const tick = () => {

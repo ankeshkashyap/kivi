@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useTheme } from '../hooks/useTheme';
 import {
   ArrowDown,
   ArrowUp,
@@ -26,7 +27,7 @@ import {
 } from 'recharts';
 import type { AnalyticalRow, ChartSpec, CsvQueryResponse } from '../types/api';
 
-const SERIES_COLORS = [
+const DARK_SERIES_COLORS = [
   '#1AE1E8',
   '#F25C2A',
   '#A8E6EA',
@@ -34,9 +35,13 @@ const SERIES_COLORS = [
   '#C4F9FB',
 ] as const;
 
-const GRID_STROKE = 'rgba(103, 167, 172, 0.16)';
-const AXIS_STROKE = 'rgba(103, 167, 172, 0.28)';
-const AXIS_TEXT = '#67A7AC';
+const LIGHT_SERIES_COLORS = [
+  '#0A7A82',
+  '#D9481A',
+  '#181A1D',
+  '#0E9AA4',
+  '#4B5058',
+] as const;
 
 interface TooltipPayloadEntry {
   name?: string | number;
@@ -50,7 +55,12 @@ interface KiviTooltipProps {
   payload?: ReadonlyArray<TooltipPayloadEntry>;
 }
 
-function KiviChartTooltip({ active, label, payload }: KiviTooltipProps) {
+function KiviChartTooltip({
+  active,
+  label,
+  payload,
+  seriesColors,
+}: KiviTooltipProps & { seriesColors: readonly string[] }) {
   if (!active || !payload || payload.length === 0) {
     return null;
   }
@@ -73,7 +83,7 @@ function KiviChartTooltip({ active, label, payload }: KiviTooltipProps) {
                 className="h-2 w-2 rounded-[1px] shrink-0"
                 style={{
                   backgroundColor:
-                    entry.color || SERIES_COLORS[idx % SERIES_COLORS.length],
+                    entry.color || seriesColors[idx % seriesColors.length],
                 }}
               />
               <span>{String(entry.name ?? 'value')}</span>
@@ -135,6 +145,16 @@ interface CsvChartCardProps {
 }
 
 export function CsvChartCard({ result, datasetName }: CsvChartCardProps) {
+  const { theme } = useTheme();
+  const isLight = theme === 'light';
+  const seriesColors = isLight ? LIGHT_SERIES_COLORS : DARK_SERIES_COLORS;
+  const gridStroke = isLight ? 'rgba(24, 26, 29, 0.10)' : 'rgba(103, 167, 172, 0.16)';
+  const axisStroke = isLight ? 'rgba(24, 26, 29, 0.22)' : 'rgba(103, 167, 172, 0.28)';
+  const axisText = isLight ? '#4B5058' : '#67A7AC';
+  const cursorFill = isLight ? 'rgba(10, 122, 130, 0.08)' : 'rgba(26, 225, 232, 0.06)';
+  const activeDotColor = isLight ? '#D9481A' : '#F25C2A';
+  const pieStroke = isLight ? '#FAF7F1' : '#0A0B0C';
+
   const hasVisualChart = canRenderVisualChart(result.chart);
   const [viewMode, setViewMode] = useState<'chart' | 'table'>(() =>
     hasVisualChart ? 'chart' : 'table',
@@ -265,28 +285,28 @@ export function CsvChartCard({ result, datasetName }: CsvChartCardProps) {
                     data={chart.data}
                     margin={{ top: 8, right: 12, left: 0, bottom: 8 }}
                   >
-                    <CartesianGrid stroke={GRID_STROKE} strokeDasharray="3 3" vertical={false} />
+                    <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" vertical={false} />
                     <XAxis
                       dataKey={chart.x_key}
-                      stroke={AXIS_STROKE}
-                      tick={{ fill: AXIS_TEXT, fontSize: 11 }}
+                      stroke={axisStroke}
+                      tick={{ fill: axisText, fontSize: 11 }}
                       tickLine={false}
                     />
                     <YAxis
-                      stroke={AXIS_STROKE}
-                      tick={{ fill: AXIS_TEXT, fontSize: 11 }}
+                      stroke={axisStroke}
+                      tick={{ fill: axisText, fontSize: 11 }}
                       tickLine={false}
                       width={52}
                     />
                     <Tooltip
-                      cursor={{ fill: 'rgba(26, 225, 232, 0.06)' }}
-                      content={<KiviChartTooltip />}
+                      cursor={{ fill: cursorFill }}
+                      content={<KiviChartTooltip seriesColors={seriesColors} />}
                     />
                     {chart.y_keys.map((yKey, idx) => (
                       <Bar
                         key={yKey}
                         dataKey={yKey}
-                        fill={SERIES_COLORS[idx % SERIES_COLORS.length]}
+                        fill={seriesColors[idx % seriesColors.length]}
                         radius={[2, 2, 0, 0]}
                       />
                     ))}
@@ -296,23 +316,23 @@ export function CsvChartCard({ result, datasetName }: CsvChartCardProps) {
                     data={chart.data}
                     margin={{ top: 8, right: 12, left: 0, bottom: 8 }}
                   >
-                    <CartesianGrid stroke={GRID_STROKE} strokeDasharray="3 3" vertical={false} />
+                    <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" vertical={false} />
                     <XAxis
                       dataKey={chart.x_key}
-                      stroke={AXIS_STROKE}
-                      tick={{ fill: AXIS_TEXT, fontSize: 11 }}
+                      stroke={axisStroke}
+                      tick={{ fill: axisText, fontSize: 11 }}
                       tickLine={false}
                     />
                     <YAxis
-                      stroke={AXIS_STROKE}
-                      tick={{ fill: AXIS_TEXT, fontSize: 11 }}
+                      stroke={axisStroke}
+                      tick={{ fill: axisText, fontSize: 11 }}
                       tickLine={false}
                       width={52}
                     />
-                    <Tooltip content={<KiviChartTooltip />} />
+                    <Tooltip content={<KiviChartTooltip seriesColors={seriesColors} />} />
                     {chart.y_keys.map((yKey, idx) => {
                       const strokeColor =
-                        SERIES_COLORS[idx % SERIES_COLORS.length];
+                        seriesColors[idx % seriesColors.length];
                       return (
                         <Line
                           key={yKey}
@@ -321,14 +341,14 @@ export function CsvChartCard({ result, datasetName }: CsvChartCardProps) {
                           stroke={strokeColor}
                           strokeWidth={2}
                           dot={{ r: 3, fill: strokeColor, strokeWidth: 0 }}
-                          activeDot={{ r: 5, fill: '#F25C2A', strokeWidth: 0 }}
+                          activeDot={{ r: 5, fill: activeDotColor, strokeWidth: 0 }}
                         />
                       );
                     })}
                   </LineChart>
                 ) : (
                   <PieChart>
-                    <Tooltip content={<KiviChartTooltip />} />
+                    <Tooltip content={<KiviChartTooltip seriesColors={seriesColors} />} />
                     <Pie
                       data={chart.data}
                       dataKey={chart.y_keys[0]}
@@ -338,13 +358,13 @@ export function CsvChartCard({ result, datasetName }: CsvChartCardProps) {
                       innerRadius={48}
                       outerRadius={92}
                       paddingAngle={2}
-                      stroke="#0A0B0C"
+                      stroke={pieStroke}
                       strokeWidth={1.5}
                     >
                       {chart.data.map((_, idx) => (
                         <Cell
                           key={`slice-${idx}`}
-                          fill={SERIES_COLORS[idx % SERIES_COLORS.length]}
+                          fill={seriesColors[idx % seriesColors.length]}
                         />
                       ))}
                     </Pie>
@@ -364,7 +384,7 @@ export function CsvChartCard({ result, datasetName }: CsvChartCardProps) {
                       className="h-2 w-2 rounded-[1px]"
                       style={{
                         backgroundColor:
-                          SERIES_COLORS[idx % SERIES_COLORS.length],
+                          seriesColors[idx % seriesColors.length],
                       }}
                     />
                     <span>{formatCellValue(row[chart.x_key])}</span>

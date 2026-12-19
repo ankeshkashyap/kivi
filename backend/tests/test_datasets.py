@@ -412,3 +412,102 @@ def test_csv_groupby_mean_with_nan_values_and_rejects_silent_row_count(
             {"model": "XGBoost", "mean_f1_score": pytest.approx(0.70)},
             {"model": "LogReg", "mean_f1_score": pytest.approx(0.50)},
         ]
+
+
+def test_csv_query_persists_in_conversation_and_isolates_foreign_thread(
+    isolated_upload_dir: Path,
+):
+    """Persists user/assistant CSV turns on conversation_id and blocks cross-user threads."""
+    _ = isolated_upload_dir
+    alice = _make_user("csv-persist-alice@example.com")
+    bob = _make_user("csv-persist-bob@example.com")
+    ws_alice = _make_workspace(alice, "Alice Analytics")
+    ws_bob = _make_workspace(bob, "Bob Analytics")
+
+    uploaded = _upload_csv(
+        alice,
+        ws_alice,
+        "sales.csv",
+        b"region,revenue\nNorth,100\nSouth,200\nNorth,50\n",
+    )
+    assert uploaded.status_code == status.HTTP_201_CREATED, uploaded.text
+    ds_id = uploaded.json()["id"]
+
+    # Create owned conversation for Alice and foreign conversation for Bob
+    conv_alice = client.post(
+        f"/workspaces/{ws_alice}/conversations",
+        json={},
+        headers={"Authorization": f"Bearer {alice}"},
+    )
+    assert conv_alice.status_code == status.HTTP_201_CREATED, conv_alice.text
+    alice_conv_id = conv_alice.json()["id"]
+
+    conv_bob = client.post(
+        f"/workspaces/{ws_bob}/conversations",
+        json={"title": "Bob Thread"},
+        headers={"Authorization": f"Bearer {bob}"},
+    )
+    assert conv_bob.status_code == status.HTTP_201_CREATED, conv_bob.text
+    bob_conv_id = conv_bob.json()["id"]
+
+    # Cross-user conversation_id must fail fast with 404 before invoking LLM
+    with patch("analytics.planner.generate_text") as mock_gen:
+        cross_resp = client.post(
+            f"/workspaces/{ws_alice}/datasets/{ds_id}/query",
+            json={"question": "Total revenue?", "conversation_id": bob_conv_id},
+            headers={"Authorization": f"Bearer {alice}"},
+        )
+        assert cross_resp.status_code == status.HTTP_404_NOT_FOUND
+        mock_gen.assert_not_called()
+
+    plan_json = json.dumps(
+        {
+            "operation": "groupby_aggregate",
+            "group_by": ["region"],
+            "aggregations": [
+                {"column": "revenue", "function": "sum", "alias": "total_revenue"}
+            ],
+            "sort_by": "total_revenue",
+            "sort_order": "desc",
+            "chart_type": "bar",
+        }
+    )
+    question = "What is total revenue by region?"
+    explanation = "South led with 200 and North had 150."
+
+    with patch(
+        "analytics.planner.generate_text",
+        side_effect=[plan_json, explanation],
+    ):
+        ok_resp = client.post(
+            f"/workspaces/{ws_alice}/datasets/{ds_id}/query",
+            json={"question": question, "conversation_id": alice_conv_id},
+            headers={"Authorization": f"Bearer {alice}"},
+        )
+    assert ok_resp.status_code == status.HTTP_200_OK, ok_resp.text
+
+    detail_resp = client.get(
+        f"/workspaces/{ws_alice}/conversations/{alice_conv_id}",
+        headers={"Authorization": f"Bearer {alice}"},
+    )
+    assert detail_resp.status_code == status.HTTP_200_OK, detail_resp.text
+    detail = detail_resp.json()
+    assert detail["title"] == question
+    assert len(detail["messages"]) == 2
+    user_msg, assistant_msg = detail["messages"]
+    assert user_msg["role"] == "user"
+    assert user_msg["content"] == question
+    assert user_msg["analytics_payload"] is None
+    assert assistant_msg["role"] == "assistant"
+    assert assistant_msg["content"] == explanation
+    payload = assistant_msg["analytics_payload"]
+    assert payload is not None
+    assert payload["dataset_id"] == ds_id
+    assert payload["dataset_name"] == "sales.csv"
+    assert payload["columns"] == ["region", "total_revenue"]
+    assert payload["rows"] == [
+        {"region": "South", "total_revenue": 200},
+        {"region": "North", "total_revenue": 150},
+    ]
+    assert payload["chart"]["chart_type"] == "bar"
+    assert payload["explanation_degraded"] is False

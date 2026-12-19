@@ -247,6 +247,7 @@ class CsvQueryRequest(BaseModel):
     """Natural-language analytical question over a CSV dataset."""
 
     question: str = Field(min_length=1, max_length=1000)
+    conversation_id: Optional[uuid.UUID] = None
 
     @field_validator("question")
     @classmethod
@@ -529,6 +530,7 @@ class CsvQueryRequest(BaseModel):
     """Natural-language analytical question over a CSV dataset."""
 
     question: str = Field(min_length=1, max_length=1000)
+    conversation_id: Optional[uuid.UUID] = None
 
     @field_validator("question")
     @classmethod
@@ -562,6 +564,7 @@ class MessageResponse(BaseModel):
     role: str
     content: str
     standalone_query: Optional[str] = None
+    analytics_payload: Optional[dict[str, Any]] = None
     created_at: datetime
     citations: list[CitationResponse] = Field(default_factory=list)
 
@@ -756,6 +759,7 @@ class CsvQueryRequest(BaseModel):
     """Natural-language analytical question over a CSV dataset."""
 
     question: str = Field(min_length=1, max_length=1000)
+    conversation_id: Optional[uuid.UUID] = None
 
     @field_validator("question")
     @classmethod

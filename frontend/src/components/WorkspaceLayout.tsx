@@ -19,6 +19,7 @@ import type { WorkspaceResponse } from '../types/api';
 import { ChatPanel } from './ChatPanel';
 import { DocumentExplorer } from './DocumentExplorer';
 import { EvidenceViewer } from './EvidenceViewer';
+import { ThemeToggle } from './ThemeToggle';
 
 type MobilePane = 'sources' | 'research' | 'evidence';
 
@@ -280,7 +281,7 @@ export function WorkspaceLayout() {
               <button
                 type="button"
                 onClick={openCreateModal}
-                className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-transparent hover:border-[#1AE1E8]/50 px-2.5 py-1 text-xs font-medium text-[var(--color-ink-display)] transition-colors duration-150 shrink-0"
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-transparent hover:border-[var(--color-border-strong)] px-2.5 py-1 text-xs font-medium text-[var(--color-ink-display)] transition-colors duration-150 shrink-0"
               >
                 <Plus className="h-3.5 w-3.5 text-[var(--color-ink-secondary)]" strokeWidth={1.75} />
                 <span>New Workspace</span>
@@ -288,7 +289,7 @@ export function WorkspaceLayout() {
             )}
           </div>
 
-          {/* Right: Sources Toggle, Evidence Toggle, User Email, Sign Out */}
+          {/* Right: Sources Toggle, Evidence Toggle, Theme Toggle, User Email, Sign Out */}
           <div className="flex items-center gap-2 shrink-0">
             {hasWorkspaces && (
               <>
@@ -303,8 +304,8 @@ export function WorkspaceLayout() {
                   }
                   className={`hidden lg:inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors duration-150 ${
                     isSourcesOpen
-                      ? 'border-white/15 bg-white/[0.06] text-[var(--color-cyan)]'
-                      : 'border-white/[0.08] bg-transparent text-[var(--color-ink-secondary)] hover:text-[var(--color-ink-display)] hover:border-white/15'
+                      ? 'border-[var(--color-border-strong)] bg-[var(--color-bg-subtle)] text-[var(--color-cyan)]'
+                      : 'border-[var(--color-border)] bg-transparent text-[var(--color-ink-secondary)] hover:text-[var(--color-ink-display)] hover:border-[var(--color-border-strong)]'
                   }`}
                 >
                   <PanelLeft className="h-3.5 w-3.5" strokeWidth={1.5} />
@@ -322,8 +323,8 @@ export function WorkspaceLayout() {
                   }
                   className={`hidden lg:inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors duration-150 ${
                     isEvidenceOpen
-                      ? 'border-white/15 bg-white/[0.06] text-[var(--color-cyan)]'
-                      : 'border-white/[0.08] bg-transparent text-[var(--color-ink-secondary)] hover:text-[var(--color-ink-display)] hover:border-white/15'
+                      ? 'border-[var(--color-border-strong)] bg-[var(--color-bg-subtle)] text-[var(--color-cyan)]'
+                      : 'border-[var(--color-border)] bg-transparent text-[var(--color-ink-secondary)] hover:text-[var(--color-ink-display)] hover:border-[var(--color-border-strong)]'
                   }`}
                 >
                   <PanelRight className="h-3.5 w-3.5" strokeWidth={1.5} />
@@ -331,6 +332,8 @@ export function WorkspaceLayout() {
                 </button>
               </>
             )}
+
+            <ThemeToggle />
 
             <span className="hidden md:inline font-mono text-xs text-[var(--color-ink-secondary)] max-w-[200px] truncate">
               {user?.email ?? 'Researcher'}
@@ -500,7 +503,7 @@ export function WorkspaceLayout() {
                   : isSourcesOpen
                     ? 'hidden lg:flex'
                     : 'hidden'
-              } flex-col h-full w-full lg:w-[280px] xl:w-[300px] shrink-0 border-r border-white/[0.06] bg-[#111316] min-h-0 overflow-hidden`}
+              } flex-col h-full w-full lg:w-[280px] xl:w-[300px] shrink-0 border-r border-[var(--color-border-subtle)] bg-[var(--color-bg-sidebar)] min-h-0 overflow-hidden`}
             >
               <DocumentExplorer key={activeWorkspaceId ?? 'none'} />
             </aside>
@@ -524,7 +527,7 @@ export function WorkspaceLayout() {
                   : isEvidenceOpen
                     ? 'hidden lg:flex'
                     : 'hidden'
-              } flex-col h-full w-full lg:w-[360px] xl:w-[400px] shrink-0 border-l border-white/[0.06] bg-[#111316] min-h-0 overflow-hidden`}
+              } flex-col h-full w-full lg:w-[360px] xl:w-[400px] shrink-0 border-l border-[var(--color-border-subtle)] bg-[var(--color-bg-sidebar)] min-h-0 overflow-hidden`}
             >
               <EvidenceViewer key={activeWorkspaceId ?? 'none'} />
             </aside>

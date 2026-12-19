@@ -3,8 +3,10 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { ArrowRight, X } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
+import { useTheme } from '../hooks/useTheme';
 import { ApiError } from '../lib/api';
 import { ParticleLogoCanvas } from './ParticleLogoCanvas';
+import { ThemeToggle } from './ThemeToggle';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -51,6 +53,7 @@ const SPEC_RAIL = [
 export function LandingPage() {
   const { login, register, loginWithGoogle, oauthError, clearOAuthError } =
     useAuth();
+  const { theme } = useTheme();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const modalCardRef = useRef<HTMLDivElement | null>(null);
 
@@ -222,6 +225,7 @@ export function LandingPage() {
           </nav>
 
           <div className="flex items-center gap-2.5">
+            <ThemeToggle />
             <button
               type="button"
               onClick={() => openAuth('login')}
@@ -527,12 +531,16 @@ export function LandingPage() {
               <div className="h-px flex-1 bg-[var(--color-border)]" />
             </div>
 
-            {/* Official Google Dark-Theme OAuth CTA */}
+            {/* Official Google OAuth CTA (adapts to Light/Dark theme) */}
             <button
               type="button"
               onClick={loginWithGoogle}
               disabled={submitting}
-              className="w-full inline-flex items-center justify-center gap-2.5 rounded-[var(--control-radius)] border border-[#8e918f]/40 bg-[#131314] hover:bg-[#1e1e20] disabled:opacity-60 px-4 py-2 text-sm font-medium text-[#E3E3E3] transition-colors"
+              className={`w-full inline-flex items-center justify-center gap-2.5 rounded-[var(--control-radius)] disabled:opacity-60 px-4 py-2 text-sm font-medium transition-colors ${
+                theme === 'light'
+                  ? 'border border-black/15 bg-white hover:bg-[#F8F8F8] text-[#181A1D]'
+                  : 'border border-[#8e918f]/40 bg-[#131314] hover:bg-[#1e1e20] text-[#E3E3E3]'
+              }`}
             >
               <svg
                 width="18"

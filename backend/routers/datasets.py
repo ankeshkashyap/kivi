@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
@@ -14,14 +15,16 @@ from analytics.planner import AnalyticalPlanParseError, query_csv_dataset
 from analytics.schema_inspector import CsvValidationError, inspect_csv_bytes
 from config import settings
 from database import get_db
+from generation.chat_service import _auto_title
 from generation.llm_client import (
     LLMConfigurationError,
     LLMError,
     LLMRateLimitError,
     LLMUnavailableError,
 )
-from models import CsvDataset, User
+from models import Conversation, CsvDataset, Message, User
 from routers.auth import get_current_user
+from routers.chat import _get_owned_conversation
 from routers.documents import _get_owned_workspace, _sanitize_filename
 from schemas import CsvDatasetResponse, CsvQueryRequest, CsvQueryResponse
 
@@ -169,8 +172,14 @@ def query_dataset(
 ) -> CsvQueryResponse:
     """Run a natural-language analytical query over an owned CSV dataset."""
     dataset = _get_owned_dataset(workspace_id, dataset_id, db, current_user)
+    conversation: Conversation | None = None
+    if payload.conversation_id is not None:
+        conversation = _get_owned_conversation(
+            workspace_id, payload.conversation_id, db, current_user
+        )
+
     try:
-        return query_csv_dataset(dataset=dataset, question=payload.question)
+        result = query_csv_dataset(dataset=dataset, question=payload.question)
     except (AnalyticalPlanParseError, AnalyticalValidationError) as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -186,3 +195,38 @@ def query_dataset(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(exc),
         ) from exc
+
+    if conversation is not None:
+        now = datetime.now(timezone.utc)
+        analytics_payload = {
+            "dataset_id": str(result.dataset_id),
+            "dataset_name": dataset.name,
+            "plan": result.plan.model_dump(mode="json"),
+            "columns": result.columns,
+            "rows": result.rows,
+            "row_count": result.row_count,
+            "summary_metrics": result.summary_metrics,
+            "chart": result.chart.model_dump(mode="json") if result.chart else None,
+            "explanation_degraded": result.explanation_degraded,
+        }
+        user_msg = Message(
+            conversation_id=conversation.id,
+            role="user",
+            content=payload.question,
+            created_at=now,
+        )
+        assistant_msg = Message(
+            conversation_id=conversation.id,
+            role="assistant",
+            content=result.explanation,
+            analytics_payload=analytics_payload,
+            created_at=datetime.now(timezone.utc),
+        )
+        db.add(user_msg)
+        db.add(assistant_msg)
+        if conversation.title == "New Conversation":
+            conversation.title = _auto_title(payload.question)
+        conversation.updated_at = datetime.now(timezone.utc)
+        db.commit()
+
+    return result

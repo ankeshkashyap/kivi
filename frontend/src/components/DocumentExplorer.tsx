@@ -216,7 +216,7 @@ export function DocumentExplorer() {
   return (
     <div className="flex flex-col flex-1 h-full min-h-0 overflow-hidden">
       {/* Pane Header */}
-      <div className="h-12 px-4 border-b border-white/[0.06] flex items-center justify-between gap-2 shrink-0">
+      <div className="h-12 px-4 border-b border-[var(--color-border-subtle)] flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <FileText
             className="h-3.5 w-3.5 text-[var(--color-cyan)] shrink-0"
@@ -276,7 +276,7 @@ export function DocumentExplorer() {
 
       {/* Compact Upload Bar when workspace has sources (or error banner) */}
       {(hasAnySources || actionError || error) && (
-        <div className="p-3 border-b border-white/[0.06] space-y-2 shrink-0">
+        <div className="p-3 border-b border-[var(--color-border-subtle)] space-y-2 shrink-0">
           {hasAnySources && (
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -297,7 +297,7 @@ export function DocumentExplorer() {
                 type="button"
                 disabled={uploadingCsv || !activeWorkspaceId}
                 onClick={() => csvInputRef.current?.click()}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-[#15181C] hover:border-[#1AE1E8]/45 disabled:opacity-60 px-2.5 py-1.5 text-xs font-medium text-[var(--color-ink-display)] transition-colors duration-150"
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-card)] hover:border-[var(--color-border-strong)] disabled:opacity-60 px-2.5 py-1.5 text-xs font-medium text-[var(--color-ink-display)] transition-colors duration-150"
               >
                 {uploadingCsv ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} />
@@ -354,11 +354,11 @@ export function DocumentExplorer() {
               onDrop={(e) => void handleDropFiles(e)}
               className={`w-full rounded-xl border border-dashed p-5 text-center space-y-3.5 transition-colors duration-150 ${
                 isDragging
-                  ? 'border-[#1AE1E8]/60 bg-[#15181C]'
-                  : 'border-white/10 bg-[#15181C]/65'
+                  ? 'border-[var(--color-cyan)] bg-[var(--color-bg-card-active)]'
+                  : 'border-[var(--color-border)] bg-[var(--color-bg-card)]'
               }`}
             >
-              <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.04] text-[var(--color-cyan)]">
+              <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-full bg-[var(--color-bg-subtle)] text-[var(--color-cyan)]">
                 <Upload className="h-4 w-4" strokeWidth={1.5} />
               </div>
               <div className="space-y-1">
@@ -388,7 +388,7 @@ export function DocumentExplorer() {
                   type="button"
                   disabled={uploadingCsv || !activeWorkspaceId}
                   onClick={() => csvInputRef.current?.click()}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-[#0A0B0C]/60 hover:border-[#1AE1E8]/45 disabled:opacity-60 px-2.5 py-1.5 text-xs font-medium text-[var(--color-ink-display)] transition-colors duration-150"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-canvas)]/70 hover:border-[var(--color-border-strong)] disabled:opacity-60 px-2.5 py-1.5 text-xs font-medium text-[var(--color-ink-display)] transition-colors duration-150"
                 >
                   {uploadingCsv ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} />
@@ -443,8 +443,8 @@ export function DocumentExplorer() {
                     key={doc.id}
                     className={`rounded-xl border transition-colors duration-150 ${
                       isSelected
-                        ? 'border-[#1AE1E8]/40 bg-[#15181C]'
-                        : 'border-white/[0.07] bg-[#15181C]/70 hover:border-white/15'
+                        ? 'border-[var(--color-border-strong)] bg-[var(--color-bg-card-active)]'
+                        : 'border-[var(--color-border-subtle)] bg-[var(--color-bg-card)] hover:border-[var(--color-border-strong)]'
                     }`}
                   >
                     <div className="flex items-start gap-2 p-2.5">
@@ -456,7 +456,7 @@ export function DocumentExplorer() {
                         className="flex-1 min-w-0 text-left space-y-1.5"
                       >
                         <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="shrink-0 rounded-full border border-white/10 bg-[#0A0B0C]/70 px-2 py-0.5 font-mono text-[10px] uppercase text-[var(--color-cyan)]">
+                          <span className="shrink-0 rounded-full border border-[var(--color-border)] bg-[var(--color-bg-canvas)]/70 px-2 py-0.5 font-mono text-[10px] uppercase text-[var(--color-cyan)]">
                             {doc.file_type}
                           </span>
                           <span className="truncate text-xs font-medium text-[var(--color-ink-display)]">
@@ -475,7 +475,7 @@ export function DocumentExplorer() {
                                 ? 'border border-[var(--color-accent-border)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]'
                                 : isActive
                                   ? 'border border-[var(--color-accent-border)] text-[var(--color-accent)]'
-                                  : 'border border-white/10 text-[var(--color-cyan)]'
+                                  : 'border border-[var(--color-border)] text-[var(--color-cyan)]'
                             }`}
                           >
                             {isActive && (
@@ -578,8 +578,8 @@ export function DocumentExplorer() {
                     key={ds.id}
                     className={`rounded-xl border transition-colors duration-150 ${
                       isSelected
-                        ? 'border-[#1AE1E8]/40 bg-[#15181C]'
-                        : 'border-white/[0.07] bg-[#15181C]/70 hover:border-white/15'
+                        ? 'border-[var(--color-border-strong)] bg-[var(--color-bg-card-active)]'
+                        : 'border-[var(--color-border-subtle)] bg-[var(--color-bg-card)] hover:border-[var(--color-border-strong)]'
                     }`}
                   >
                     <div className="flex items-start gap-1.5 p-2.5">

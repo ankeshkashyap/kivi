@@ -151,6 +151,7 @@ export interface MessageResponse {
   role: 'user' | 'assistant' | string;
   content: string;
   standalone_query: string | null;
+  analytics_payload?: CsvAnalyticsPayload | null;
   created_at: string;
   citations: CitationResponse[];
 }
@@ -266,8 +267,21 @@ export interface ChartSpec {
   data: AnalyticalRow[];
 }
 
+export interface CsvAnalyticsPayload {
+  dataset_id: string;
+  dataset_name: string;
+  plan: AnalyticalPlan;
+  columns: string[];
+  rows: AnalyticalRow[];
+  row_count: number;
+  summary_metrics: Record<string, AnalyticalRowValue>;
+  chart: ChartSpec | null;
+  explanation_degraded: boolean;
+}
+
 export interface CsvQueryRequest {
   question: string;
+  conversation_id?: string | null;
 }
 
 export interface CsvQueryResponse {

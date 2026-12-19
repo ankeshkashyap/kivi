@@ -1,6 +1,7 @@
 import { LandingPage } from './components/LandingPage';
 import { WorkspaceLayout } from './components/WorkspaceLayout';
 import { AuthProvider } from './context/AuthContext';
+import { ThemeProvider } from './context/ThemeContext';
 import { WorkspaceProvider } from './context/WorkspaceContext';
 import { useAuth } from './hooks/useAuth';
 
@@ -28,9 +29,11 @@ function AppShell() {
 
 export function App() {
   return (
-    <AuthProvider>
-      <AppShell />
-    </AuthProvider>
+    <ThemeProvider>
+      <AuthProvider>
+        <AppShell />
+      </AuthProvider>
+    </ThemeProvider>
   );
 }
 

@@ -69,6 +69,68 @@ function sortConversationsRecentFirst(
   });
 }
 
+function hydrateMessagesToFeed(messages: MessageResponse[]): FeedItem[] {
+  const items: FeedItem[] = [];
+  for (let i = 0; i < messages.length; i += 1) {
+    const msg = messages[i];
+    const next = messages[i + 1];
+    if (
+      msg.role === 'user' &&
+      next &&
+      next.role === 'assistant' &&
+      next.analytics_payload
+    ) {
+      const payload = next.analytics_payload;
+      items.push({
+        kind: 'csv',
+        id: next.id,
+        question: msg.content,
+        datasetName: payload.dataset_name,
+        result: {
+          dataset_id: payload.dataset_id,
+          question: msg.content,
+          plan: payload.plan,
+          columns: payload.columns,
+          rows: payload.rows,
+          row_count: payload.row_count,
+          summary_metrics: payload.summary_metrics,
+          chart: payload.chart,
+          explanation: next.content,
+          explanation_degraded: payload.explanation_degraded,
+        },
+      });
+      i += 1;
+      continue;
+    }
+
+    if (msg.role === 'assistant' && msg.analytics_payload) {
+      const payload = msg.analytics_payload;
+      items.push({
+        kind: 'csv',
+        id: msg.id,
+        question: 'CSV Analytics Query',
+        datasetName: payload.dataset_name,
+        result: {
+          dataset_id: payload.dataset_id,
+          question: 'CSV Analytics Query',
+          plan: payload.plan,
+          columns: payload.columns,
+          rows: payload.rows,
+          row_count: payload.row_count,
+          summary_metrics: payload.summary_metrics,
+          chart: payload.chart,
+          explanation: msg.content,
+          explanation_degraded: payload.explanation_degraded,
+        },
+      });
+      continue;
+    }
+
+    items.push({ kind: 'rag', id: msg.id, message: msg });
+  }
+  return items;
+}
+
 export function ChatPanel() {
   const {
     activeWorkspaceId,
@@ -107,6 +169,9 @@ export function ChatPanel() {
   const [menuOpen, setMenuOpen] = useState<boolean>(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [showMarkersByMsgId, setShowMarkersByMsgId] = useState<
+    Record<string, boolean>
+  >({});
 
   const menuRef = useRef<HTMLDivElement | null>(null);
   const feedContainerRef = useRef<HTMLDivElement | null>(null);
@@ -217,13 +282,7 @@ export function ChatPanel() {
       .get(activeWorkspaceId, activeConversationId, controller.signal)
       .then((detail) => {
         if (controller.signal.aborted) return;
-        setFeedItems(
-          detail.messages.map((message) => ({
-            kind: 'rag',
-            id: message.id,
-            message,
-          })),
-        );
+        setFeedItems(hydrateMessagesToFeed(detail.messages));
       })
       .catch((err: unknown) => {
         if (isAbortError(err) || controller.signal.aborted) return;
@@ -393,37 +452,13 @@ export function ChatPanel() {
     setSending(true);
     setPendingMode(queryMode);
     setPendingQuestion(question);
+    setDraft('');
 
     const controller = new AbortController();
     sendAbortRef.current?.abort();
     sendAbortRef.current = controller;
 
     try {
-      if (queryMode === 'csv' && activeDataset) {
-        const result = await api.datasets.query(
-          activeWorkspaceId,
-          activeDataset.id,
-          { question },
-          controller.signal,
-        );
-        if (controller.signal.aborted) return;
-
-        csvTurnCounterRef.current += 1;
-        const turnId = `csv-${csvTurnCounterRef.current}`;
-        setFeedItems((prev) => [
-          ...prev,
-          {
-            kind: 'csv',
-            id: turnId,
-            question,
-            datasetName: activeDataset.name,
-            result,
-          },
-        ]);
-        setDraft('');
-        return;
-      }
-
       let targetConversationId = activeConversationId;
       let createdConv: ConversationResponse | null = null;
 
@@ -435,6 +470,51 @@ export function ChatPanel() {
         targetConversationId = createdConv.id;
         setConversations((prev) => [createdConv!, ...prev]);
         setActiveConversationId(createdConv.id);
+      }
+
+      if (queryMode === 'csv' && activeDataset) {
+        const result = await api.datasets.query(
+          activeWorkspaceId,
+          activeDataset.id,
+          { question, conversation_id: targetConversationId },
+          controller.signal,
+        );
+        if (controller.signal.aborted) return;
+
+        csvTurnCounterRef.current += 1;
+        const turnId = `csv-${csvTurnCounterRef.current}`;
+        setPendingQuestion(null);
+        setFeedItems((prev) => [
+          ...prev,
+          {
+            kind: 'csv',
+            id: turnId,
+            question,
+            datasetName: activeDataset.name,
+            result,
+          },
+        ]);
+
+        const updatedAt = new Date().toISOString();
+        setConversations((prev) =>
+          sortConversationsRecentFirst(
+            prev.map((c) =>
+              c.id === targetConversationId
+                ? {
+                    ...c,
+                    title:
+                      c.title === 'New Conversation'
+                        ? question.length <= 80
+                          ? question
+                          : `${question.slice(0, 77).trimEnd()}...`
+                        : c.title,
+                    updated_at: updatedAt,
+                  }
+                : c,
+            ),
+          ),
+        );
+        return;
       }
 
       const res = await api.conversations.sendMessage(
@@ -453,6 +533,7 @@ export function ChatPanel() {
             : res.citations,
       };
 
+      setPendingQuestion(null);
       setFeedItems((prev) => [
         ...prev,
         { kind: 'rag', id: res.user_message.id, message: res.user_message },
@@ -462,7 +543,6 @@ export function ChatPanel() {
           message: hydratedAssistant,
         },
       ]);
-      setDraft('');
 
       setConversations((prev) =>
         sortConversationsRecentFirst(
@@ -484,6 +564,7 @@ export function ChatPanel() {
       );
     } catch (err: unknown) {
       if (isAbortError(err) || controller.signal.aborted) return;
+      setDraft(question);
       setError(
         err instanceof ApiError
           ? err.message
@@ -516,7 +597,7 @@ export function ChatPanel() {
   return (
     <div className="flex flex-1 flex-col h-full min-h-0 overflow-hidden">
       {/* Single Sleek 48px Workspace & Thread Header */}
-      <div className="h-12 px-4 sm:px-5 border-b border-white/[0.06] bg-[#111316]/90 flex items-center justify-between gap-3 shrink-0">
+      <div className="h-12 px-4 sm:px-5 border-b border-[var(--color-border-subtle)] bg-[var(--color-bg-sidebar)]/90 flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <h1 className="text-sm font-medium text-[var(--color-ink-display)] truncate">
             {activeWorkspace?.name ?? 'Research Workspace'}
@@ -524,7 +605,7 @@ export function ChatPanel() {
 
           <span
             aria-hidden="true"
-            className="h-3.5 w-px bg-white/10 shrink-0"
+            className="h-3.5 w-px bg-[var(--color-border)] shrink-0"
           />
 
           {/* Compact Thread Switcher Pill */}
@@ -535,7 +616,7 @@ export function ChatPanel() {
               aria-expanded={menuOpen}
               aria-haspopup="listbox"
               disabled={loadingList}
-              className="inline-flex items-center gap-1.5 max-w-[190px] sm:max-w-[260px] rounded-full border border-white/10 bg-[#0A0B0C]/70 hover:border-[#1AE1E8]/40 px-2.5 py-1 text-xs font-medium text-[var(--color-ink-primary)] hover:text-[var(--color-ink-display)] transition-colors duration-150"
+              className="inline-flex items-center gap-1.5 max-w-[190px] sm:max-w-[260px] rounded-full border border-[var(--color-border)] bg-[var(--color-bg-canvas)]/70 hover:border-[var(--color-border-strong)] px-2.5 py-1 text-xs font-medium text-[var(--color-ink-primary)] hover:text-[var(--color-ink-display)] transition-colors duration-150"
             >
               <MessageSquare
                 className="h-3 w-3 text-[var(--color-cyan)] shrink-0"
@@ -558,9 +639,9 @@ export function ChatPanel() {
               <div
                 role="listbox"
                 aria-label="Conversations"
-                className="absolute left-0 mt-1.5 w-76 rounded-xl border border-white/10 surface-smoked-glass py-1.5 z-30"
+                className="absolute left-0 mt-1.5 w-76 rounded-xl border border-[var(--color-border)] surface-smoked-glass py-1.5 z-30"
               >
-                <div className="px-3 py-1 flex items-center justify-between border-b border-white/[0.06]">
+                <div className="px-3 py-1 flex items-center justify-between border-b border-[var(--color-border-subtle)]">
                   <span className="font-mono text-[11px] text-[var(--color-ink-secondary)]">
                     Threads ({conversations.length})
                   </span>
@@ -588,8 +669,8 @@ export function ChatPanel() {
                           key={conv.id}
                           className={`px-3 py-1.5 transition-colors duration-150 ${
                             isActive
-                              ? 'bg-white/[0.06] text-[var(--color-ink-display)]'
-                              : 'text-[var(--color-ink-primary)] hover:bg-white/[0.04]'
+                              ? 'bg-[var(--color-bg-subtle)] text-[var(--color-ink-display)]'
+                              : 'text-[var(--color-ink-primary)] hover:bg-[var(--color-bg-subtle)]/60'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
@@ -670,7 +751,7 @@ export function ChatPanel() {
             type="button"
             onClick={() => void handleNewChat()}
             disabled={!activeWorkspaceId || sending}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-transparent hover:border-[#1AE1E8]/45 disabled:opacity-50 px-2.5 py-1 text-xs font-medium text-[var(--color-ink-display)] transition-colors duration-150"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-transparent hover:border-[var(--color-border-strong)] disabled:opacity-50 px-2.5 py-1 text-xs font-medium text-[var(--color-ink-display)] transition-colors duration-150"
           >
             <Plus className="h-3.5 w-3.5 text-[var(--color-cyan)]" strokeWidth={1.75} />
             <span>New Chat</span>
@@ -692,7 +773,7 @@ export function ChatPanel() {
           ) : feedItems.length === 0 && !pendingQuestion ? (
             <div className="mx-auto max-w-2xl pt-12 pb-6 text-center space-y-7">
               <div className="space-y-2.5">
-                <div className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#15181C]/80 px-3 py-1 font-mono text-[11px] text-[var(--color-cyan)]">
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-[var(--color-bg-card)] px-3 py-1 font-mono text-[11px] text-[var(--color-cyan)]">
                   <Sparkles
                     className="h-3 w-3 text-[var(--color-accent)]"
                     strokeWidth={1.75}
@@ -732,7 +813,7 @@ export function ChatPanel() {
                     type="button"
                     disabled={sending || csvBlocked}
                     onClick={() => void submitQuestion(promptText)}
-                    className="rounded-xl border border-white/[0.07] bg-[#15181C]/70 hover:border-[#1AE1E8]/35 hover:-translate-y-0.5 disabled:opacity-50 disabled:hover:translate-y-0 p-3.5 text-xs leading-relaxed text-[var(--color-ink-primary)] hover:text-[var(--color-ink-display)] transition-all duration-150"
+                    className="rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-card)] hover:border-[var(--color-border-strong)] hover:-translate-y-0.5 disabled:opacity-50 disabled:hover:translate-y-0 p-3.5 text-xs leading-relaxed text-[var(--color-ink-primary)] hover:text-[var(--color-ink-display)] transition-all duration-150"
                   >
                     {promptText}
                   </button>
@@ -802,19 +883,43 @@ export function ChatPanel() {
                           <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--color-cyan)]">
                             Kivi Research
                           </span>
-                          {msg.standalone_query && (
-                            <span
-                              title={`Standalone retrieval query: ${msg.standalone_query}`}
-                              className="truncate max-w-[260px] font-mono text-[10px] text-[var(--color-ink-secondary)]"
-                            >
-                              Query: {msg.standalone_query}
-                            </span>
-                          )}
+                          <div className="flex items-center gap-2 min-w-0">
+                            {msg.standalone_query && (
+                              <span
+                                title={`Standalone retrieval query: ${msg.standalone_query}`}
+                                className="truncate max-w-[200px] font-mono text-[10px] text-[var(--color-ink-secondary)]"
+                              >
+                                Query: {msg.standalone_query}
+                              </span>
+                            )}
+                            {msg.citations.length > 0 && (
+                              <button
+                                type="button"
+                                aria-pressed={Boolean(showMarkersByMsgId[msg.id])}
+                                onClick={() =>
+                                  setShowMarkersByMsgId((prev) => ({
+                                    ...prev,
+                                    [msg.id]: !prev[msg.id],
+                                  }))
+                                }
+                                className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[10px] transition-colors duration-150 ${
+                                  showMarkersByMsgId[msg.id]
+                                    ? 'border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]'
+                                    : 'border-[var(--color-border)] bg-transparent text-[var(--color-ink-secondary)] hover:border-[var(--color-border-strong)] hover:text-[var(--color-ink-display)]'
+                                }`}
+                              >
+                                {showMarkersByMsgId[msg.id]
+                                  ? 'Hide markers'
+                                  : 'Show markers'}
+                              </button>
+                            )}
+                          </div>
                         </div>
 
                         <MarkdownMessage
                           content={msg.content}
                           citations={msg.citations}
+                          showMarkers={Boolean(showMarkersByMsgId[msg.id])}
                         />
                       </div>
                     )}
@@ -878,7 +983,7 @@ export function ChatPanel() {
 
           <form
             onSubmit={handleFormSubmit}
-            className="w-full rounded-2xl border border-white/10 bg-[#121417] focus-within:border-[#1AE1E8]/50 transition-colors duration-150"
+            className="w-full rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-composer)] focus-within:border-[var(--color-border-strong)] transition-colors duration-150"
           >
             <textarea
               rows={2}
@@ -894,7 +999,7 @@ export function ChatPanel() {
                   : 'Ask a question grounded in your workspace sources...'
               }
               aria-label="Research question"
-              className="w-full bg-transparent px-4 pt-3 pb-1.5 text-sm text-[var(--color-ink-display)] placeholder:text-[var(--color-ink-secondary)]/55 focus:outline-none resize-none disabled:opacity-60"
+              className="w-full bg-transparent px-4 pt-3 pb-1.5 text-sm text-[var(--color-ink-display)] placeholder:text-[var(--color-ink-secondary)]/60 focus:outline-none resize-none disabled:opacity-60"
             />
 
             <div className="px-3 pb-2.5 pt-1 flex flex-wrap items-center justify-between gap-2">
@@ -903,7 +1008,7 @@ export function ChatPanel() {
                 <div
                   role="group"
                   aria-label="Query mode"
-                  className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-[#0A0B0C]/70 p-0.5"
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--color-border-subtle)] bg-[var(--color-bg-canvas)]/70 p-0.5"
                 >
                   <button
                     type="button"
@@ -911,7 +1016,7 @@ export function ChatPanel() {
                     onClick={() => handleModeChange('rag')}
                     className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-mono text-[11px] font-medium transition-colors duration-150 ${
                       queryMode === 'rag'
-                        ? 'bg-white/[0.08] text-[var(--color-cyan)]'
+                        ? 'bg-[var(--color-bg-subtle)] text-[var(--color-cyan)]'
                         : 'text-[var(--color-ink-secondary)] hover:text-[var(--color-ink-display)]'
                     }`}
                   >
@@ -940,7 +1045,7 @@ export function ChatPanel() {
                       aria-label="Select CSV dataset"
                       value={activeDataset.id}
                       onChange={(e) => setSelectedDatasetId(e.target.value)}
-                      className="max-w-[180px] rounded-full border border-white/10 bg-[#0A0B0C]/80 px-2.5 py-1 font-mono text-[11px] text-[var(--color-ink-display)] focus:outline-none focus:border-[#1AE1E8]/50"
+                      className="max-w-[180px] rounded-full border border-[var(--color-border)] bg-[var(--color-bg-canvas)]/80 px-2.5 py-1 font-mono text-[11px] text-[var(--color-ink-display)] focus:outline-none focus:border-[var(--color-border-strong)]"
                     >
                       {datasets.map((ds) => (
                         <option key={ds.id} value={ds.id}>
