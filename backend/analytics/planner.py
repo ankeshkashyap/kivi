@@ -37,6 +37,11 @@ ANALYTICAL_PLAN_SCHEMA: dict[str, Any] = {
         "group_by": {"type": "ARRAY", "items": {"type": "STRING"}},
         "aggregations": {
             "type": "ARRAY",
+            "description": (
+                "Required list of aggregations. Must be non-empty when operation is "
+                "'groupby_aggregate' or 'aggregate'. Use [] only for operations that "
+                "need no aggregation (such as 'summary', 'missing_values', or 'anomalies')."
+            ),
             "items": {
                 "type": "OBJECT",
                 "properties": {
@@ -74,7 +79,7 @@ ANALYTICAL_PLAN_SCHEMA: dict[str, Any] = {
             "nullable": True,
         },
     },
-    "required": ["operation"],
+    "required": ["operation", "aggregations"],
 }
 
 _PLAN_SYSTEM_INSTRUCTION = (
@@ -87,7 +92,25 @@ _PLAN_SYSTEM_INSTRUCTION = (
     "3. Use `groupby_aggregate` when grouping by a categorical/text column, "
     "`trend` when aggregating over a datetime/ordered column, `missing_values` "
     "for null analysis, `anomalies` for outlier detection, and `summary` for "
-    "dataset overviews."
+    "dataset overviews.\n"
+    "4. When `operation` is `groupby_aggregate` or `aggregate`, `aggregations` "
+    "MUST be non-empty and must use `function` values from the exact enum "
+    "(`sum`, `mean`, `min`, `max`, `count`, `median`). Use `aggregations: []` only "
+    "for operations that need no aggregation (`summary`, `missing_values`, `anomalies`).\n"
+    "Examples:\n"
+    '- Question: "Which model achieved the highest average f1_score, and which achieved the lowest?"\n'
+    '  Plan: {"operation": "groupby_aggregate", "group_by": ["model"], '
+    '"aggregations": [{"column": "f1_score", "function": "mean", "alias": "mean_f1_score"}], '
+    '"sort_by": "mean_f1_score", "sort_order": "desc", "chart_type": "bar"}\n'
+    '- Question: "Total revenue by region"\n'
+    '  Plan: {"operation": "groupby_aggregate", "group_by": ["region"], '
+    '"aggregations": [{"column": "revenue", "function": "sum", "alias": "sum_revenue"}], '
+    '"sort_by": "sum_revenue", "sort_order": "desc", "chart_type": "bar"}'
+)
+
+_METRIC_AGG_RE = re.compile(
+    r"\b(average|avg|mean|sum|total|median|minimum|min|maximum|max|highest|lowest)\b",
+    re.IGNORECASE,
 )
 
 _EXPLAIN_SYSTEM_INSTRUCTION = (
@@ -128,6 +151,41 @@ def query_csv_dataset(dataset: CsvDataset, question: str) -> CsvQueryResponse:
         f"Question: {question}"
     )
 
+def _parse_plan(raw_plan: str) -> AnalyticalPlan:
+    cleaned = _FENCE_RE.sub("", raw_plan.strip()).strip()
+    try:
+        parsed = json.loads(cleaned)
+        return AnalyticalPlan.model_validate(parsed)
+    except (ValueError, TypeError, ValidationError) as exc:
+        raise AnalyticalPlanParseError(
+            "Model produced an invalid analytical plan."
+        ) from exc
+
+
+def _is_missing_metric_aggregations(plan: AnalyticalPlan, question: str) -> bool:
+    return (
+        plan.operation in {"aggregate", "groupby_aggregate"}
+        and not plan.aggregations
+        and (plan.target_column is not None or bool(_METRIC_AGG_RE.search(question)))
+    )
+
+
+def query_csv_dataset(dataset: CsvDataset, question: str) -> CsvQueryResponse:
+    """Plan, execute, and explain a natural-language question over a CsvDataset."""
+    schema_summary = [
+        {
+            "name": col["name"],
+            "logical_type": col["logical_type"],
+            "sample_values": col.get("sample_values", []),
+        }
+        for col in dataset.columns_schema
+    ]
+    plan_prompt = (
+        f"Dataset: {dataset.name} ({dataset.row_count} rows)\n"
+        f"Columns schema: {json.dumps(schema_summary)}\n\n"
+        f"Question: {question}"
+    )
+
     raw_plan = generate_text(
         plan_prompt,
         system_instruction=_PLAN_SYSTEM_INSTRUCTION,
@@ -137,15 +195,36 @@ def query_csv_dataset(dataset: CsvDataset, question: str) -> CsvQueryResponse:
         response_mime_type="application/json",
         response_schema=ANALYTICAL_PLAN_SCHEMA,
     )
+    plan = _parse_plan(raw_plan)
 
-    cleaned = _FENCE_RE.sub("", raw_plan.strip()).strip()
-    try:
-        parsed = json.loads(cleaned)
-        plan = AnalyticalPlan.model_validate(parsed)
-    except (ValueError, TypeError, ValidationError) as exc:
-        raise AnalyticalPlanParseError(
-            "Model produced an invalid analytical plan."
-        ) from exc
+    if _is_missing_metric_aggregations(plan, question):
+        numeric_cols = [
+            col["name"]
+            for col in dataset.columns_schema
+            if col.get("logical_type") == "numeric"
+        ]
+        repair_prompt = (
+            f"{plan_prompt}\n\n"
+            f"Previous invalid plan: {raw_plan.strip()}\n"
+            "Validation error: Your previous JSON omitted 'aggregations'. "
+            "Return a valid JSON AnalyticalPlan with explicit non-empty 'aggregations' "
+            "(e.g., function: 'mean') using the dataset's numeric columns: "
+            f"{json.dumps(numeric_cols)}."
+        )
+        repaired_raw = generate_text(
+            repair_prompt,
+            system_instruction=_PLAN_SYSTEM_INSTRUCTION,
+            model=settings.gemini_generation_model,
+            temperature=0.0,
+            max_output_tokens=512,
+            response_mime_type="application/json",
+            response_schema=ANALYTICAL_PLAN_SCHEMA,
+        )
+        plan = _parse_plan(repaired_raw)
+        if _is_missing_metric_aggregations(plan, question):
+            raise AnalyticalPlanParseError(
+                "Model omitted required metric aggregations for this analytical question."
+            )
 
     result = execute_analytical_plan(
         csv_path=dataset.storage_path,

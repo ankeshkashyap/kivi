@@ -166,6 +166,11 @@ def _fetch_dicts(
     return cols, rows
 
 
+_NULL_STRS_SQL = (
+    "['', 'null', 'NULL', 'none', 'None', 'NA', 'na', 'N/A', 'n/a', 'NaN', 'nan']"
+)
+
+
 def execute_analytical_plan(
     csv_path: str | Path,
     columns_schema: Sequence[Any],
@@ -180,7 +185,11 @@ def execute_analytical_plan(
     try:
         conn.execute("SET memory_limit='256MB'")
         conn.execute("SET threads=2")
-        conn.read_csv(str(csv_path), header=True).create_view("dataset")
+        escaped_path = str(csv_path).replace("'", "''")
+        conn.execute(
+            f"CREATE TEMP VIEW dataset AS SELECT * FROM "
+            f"read_csv('{escaped_path}', header=true, nullstr={_NULL_STRS_SQL})"
+        )
 
         if plan.operation == "summary":
             return _exec_summary(conn, columns_schema, where_sql, where_params)

@@ -335,3 +335,80 @@ def test_csv_query_validation_and_isolation_401_404_422():
         ).status_code
         == status.HTTP_404_NOT_FOUND
     )
+
+
+def test_csv_groupby_mean_with_nan_values_and_rejects_silent_row_count(
+    isolated_upload_dir: Path,
+):
+    """Handles NaN/NA in numeric columns and blocks empty-aggregation row_count fallback."""
+    _ = isolated_upload_dir
+    token = _make_user("ml@example.com")
+    ws_id = _make_workspace(token, "ML Experiments")
+    csv_body = (
+        "model,f1_score\n"
+        "ResNet,0.80\n"
+        "ResNet,NaN\n"
+        "ResNet,0.90\n"
+        "XGBoost,0.70\n"
+        "LogReg,0.50\n"
+        "LogReg,NA\n"
+    ).encode("utf-8")
+
+    uploaded = _upload_csv(token, ws_id, "model_experiments.csv", csv_body)
+    assert uploaded.status_code == status.HTTP_201_CREATED, uploaded.text
+    ds = uploaded.json()
+    cols = {c["name"]: c for c in ds["columns_schema"]}
+    assert cols["f1_score"]["logical_type"] == "numeric"
+    assert cols["f1_score"]["null_count"] == 2
+
+    question = "Which model achieved the highest average f1_score, and which achieved the lowest?"
+    bad_plan = json.dumps({"operation": "groupby_aggregate", "group_by": ["model"]})
+    valid_plan = json.dumps(
+        {
+            "operation": "groupby_aggregate",
+            "group_by": ["model"],
+            "aggregations": [
+                {"column": "f1_score", "function": "mean", "alias": "mean_f1_score"}
+            ],
+            "sort_by": "mean_f1_score",
+            "sort_order": "desc",
+            "chart_type": "bar",
+        }
+    )
+
+    # 1. If both attempts omit aggregations, still reject cleanly with 422
+    with patch(
+        "analytics.planner.generate_text",
+        side_effect=[bad_plan, bad_plan],
+    ) as mock_gen:
+        bad_resp = client.post(
+            f"/workspaces/{ws_id}/datasets/{ds['id']}/query",
+            json={"question": question},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert bad_resp.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert mock_gen.call_count == 2
+
+    # 2. If attempt 1 omits aggregations and repair retry returns mean(f1_score), succeed cleanly
+    with patch(
+        "analytics.planner.generate_text",
+        side_effect=[
+            bad_plan,
+            valid_plan,
+            "ResNet had the highest average f1_score (0.85) and LogReg had the lowest (0.5).",
+        ],
+    ) as mock_gen:
+        ok_resp = client.post(
+            f"/workspaces/{ws_id}/datasets/{ds['id']}/query",
+            json={"question": question},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert ok_resp.status_code == status.HTTP_200_OK, ok_resp.text
+        assert mock_gen.call_count == 3
+        body = ok_resp.json()
+        assert body["columns"] == ["model", "mean_f1_score"]
+        assert body["rows"] == [
+            {"model": "ResNet", "mean_f1_score": pytest.approx(0.85)},
+            {"model": "XGBoost", "mean_f1_score": pytest.approx(0.70)},
+            {"model": "LogReg", "mean_f1_score": pytest.approx(0.50)},
+        ]
