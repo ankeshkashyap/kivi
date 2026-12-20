@@ -31,6 +31,7 @@ class Settings:
             "GOOGLE_REDIRECT_URI", "http://localhost:8000/auth/google/callback"
         )
         self.frontend_url: str = os.getenv("FRONTEND_URL", "http://localhost:5173")
+        self.cors_origins: str = os.getenv("CORS_ORIGINS", "http://localhost:5173")
 
         # Ingestion pipeline
         self.redis_url: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
@@ -147,6 +148,18 @@ class Settings:
             raise ValueError("GEMINI_TIMEOUT_SECONDS must be > 0.")
         if self.gemini_max_retries < 0:
             raise ValueError("GEMINI_MAX_RETRIES must be >= 0.")
+
+    def get_cors_origins(self) -> list[str]:
+        """Return deduplicated CORS origins combining CORS_ORIGINS and FRONTEND_URL."""
+        seen: set[str] = set()
+        origins: list[str] = []
+        for raw in [*self.cors_origins.split(","), self.frontend_url]:
+            cleaned = raw.strip().rstrip("/")
+            if not cleaned or cleaned in seen:
+                continue
+            seen.add(cleaned)
+            origins.append(cleaned)
+        return origins
 
     def get_gemini_fallback_models(
         self, primary_model: str | None = None

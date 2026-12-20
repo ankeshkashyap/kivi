@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from config import settings
 from routers.auth import router as auth_router
 from routers.workspaces import router as workspaces_router
 from routers.documents import router as documents_router
@@ -11,7 +12,7 @@ from routers.datasets import router as datasets_router
 app = FastAPI(title="Kivi API")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],  # Your Vite dev server
+    allow_origins=settings.get_cors_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
